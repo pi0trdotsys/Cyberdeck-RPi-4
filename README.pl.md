@@ -1,26 +1,28 @@
 <div align="center">
 
-# cyberdeck-rpi-4
+# Cyberdeck RPi 4
 
-**Headless Raspberry Pi 4, okrojony do czystego terminalowego dashboardu.**
+**Minimalist TTY dashboard turning a Raspberry Pi 4 into a cyberdeck · Minimalistyczny dashboard TTY zmieniający Raspberry Pi 4 w cyberdeck**
+
+Headless Raspberry Pi 4, okrojony do czystego terminalowego dashboardu.
 
 Bez X11. Bez Waylanda. Bez środowiska graficznego. Tylko `tty1`, `tmux` i Python.
+
+[🇬🇧 English](README.md) · 🇵🇱 Polski
 
 [![Raspberry Pi OS](https://img.shields.io/badge/Raspberry_Pi_OS-Lite_64--bit-A22846?style=flat-square&logo=raspberrypi&logoColor=white)](https://www.raspberrypi.com/software/)
 [![Python](https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![tmux](https://img.shields.io/badge/tmux-persistent_session-1BB91F?style=flat-square&logo=tmux&logoColor=white)](https://github.com/tmux/tmux)
 [![Tailscale](https://img.shields.io/badge/Tailscale-mesh_networking-4B5BFF?style=flat-square&logo=tailscale&logoColor=white)](https://tailscale.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-000000?style=flat-square)](LICENSE)
-
-[🇬🇧 English](README.md)&nbsp;&nbsp;|&nbsp;&nbsp;🇵🇱 Polski
+[![License](https://img.shields.io/github/license/pi0trdotsys/Cyberdeck-RPi-4?style=flat-square)](LICENSE)
 
 </div>
 
 ---
 
-## ⚠️ Status: praca w toku
+## ⚠️ Praca w toku
 
-To repo to fork-w-trakcie [`yoga11e-cyberdeck`](https://github.com/pi0trdotsys/cyberdeck),
+To repo to fork-w-trakcie [`Cyberdeck-Yoga-11e`](https://github.com/pi0trdotsys/Cyberdeck-Yoga-11e),
 adaptowany pod Raspberry Pi 4 z **ekranem dotykowym SPI 3.5" 480×320** zamiast panelu laptopa.
 
 Co jest zrobione:
@@ -54,17 +56,9 @@ Traktuj poniższą treść jako plan, nie gotową konfigurację, dopóki powyżs
 
 ## Czym to jest (stan docelowy)
 
-`cyberdeck-rpi-4` zamienia Raspberry Pi 4 w dedykowaną, stale włączoną konsolę terminalową —
+`Cyberdeck-RPi-4` zamienia Raspberry Pi 4 w dedykowaną, stale włączoną konsolę terminalową —
 żywy dashboard systemowy, który bootuje prosto w pełnoekranowy `tty1` na małym ekranie SPI, bez
 ekranu logowania, bez żadnej warstwy graficznej.
-
-## Stos technologiczny
-
-- **Raspberry Pi OS Lite (64-bit)** — czysta konsola, bez żadnego serwera graficznego
-- **Python 3 + [`rich`](https://github.com/Textualize/rich)** — sam dashboard
-- **tmux** — sesja przetrwa rozłączenie SSH
-- **systemd** — autologin ograniczony wyłącznie do `tty1` (`tty2`–`tty6` zostają czystym loginem)
-- **Tailscale** — dostęp do reszty floty urządzeń, status widoczny na żywo na dashboardzie
 
 ## Funkcje
 
@@ -76,6 +70,14 @@ ekranu logowania, bez żadnej warstwy graficznej.
 - Tabela najbardziej obciążających procesów
 - Panele ze skrótami / szybkimi komendami / historią ostatnich komend
 - Autologin ograniczony do `tty1` — pozostałe wirtualne terminale (`Alt`+`F2`..`F6`) zostają nietknięte do normalnej pracy
+
+## Stos technologiczny
+
+- **Raspberry Pi OS Lite (64-bit)** — czysta konsola, bez żadnego serwera graficznego
+- **Python 3 + [`rich`](https://github.com/Textualize/rich)** — sam dashboard
+- **tmux** — sesja przetrwa rozłączenie SSH
+- **systemd** — autologin ograniczony wyłącznie do `tty1` (`tty2`–`tty6` zostają czystym loginem)
+- **Tailscale** — dostęp do reszty floty urządzeń, status widoczny na żywo na dashboardzie
 
 ## Sprzęt (docelowy)
 
@@ -132,6 +134,10 @@ jeszcze objęte powyższymi krokami instalacji.
  server   orangepipc2  yoga11e
 (ThinkCentre)
 ```
+
+## Status projektu
+
+Stabilny / niska aktywność (projekt nadal oznaczony jako praca w toku, patrz wyżej).
 
 ## Licencja
 
