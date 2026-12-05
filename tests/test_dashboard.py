@@ -1,0 +1,201 @@
+"""Testy funkcji pomocniczych dashboardu (dashboard.py): bez Raspberry Pi, Dockera i Tailscale."""
+
+import subprocess
+from unittest import mock
+
+import pytest
+from rich.text import Text
+
+import dashboard as dash
+
+
+@pytest.fixture(autouse=True)
+def clean_host_cache():
+    dash._host_check_cache.clear()
+    yield
+    dash._host_check_cache.clear()
+
+
+# ── rysowanie ───────────────────────────────────────────────────────────────
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        ([0, 0, 0], "░░░"),
+        ([1, 2, 4], "░▒█"),
+        ([4, 4], "██"),
+        ([], None),
+    ],
+)
+def test_hist_bar(values, expected):
+    if expected is None:
+        with pytest.raises(ValueError):  # max() pustej listy: dashboard zawsze ma 24 próbki
+            dash.hist_bar(values)
+    else:
+        assert dash.hist_bar(values) == expected
+
+
+@pytest.mark.parametrize(
+    "pct, color",
+    [(0, "green"), (39.9, "green"), (40, "yellow"), (74.9, "yellow"), (75, "bold red"), (100, "bold red")],
+)
+def test_threshold_color(pct, color):
+    assert dash.threshold_color(pct) == color
+
+
+def test_threshold_color_custom_limits():
+    assert dash.threshold_color(50, low=60, high=90) == "green"
+    assert dash.threshold_color(95, low=60, high=90) == "bold red"
+
+
+@pytest.mark.parametrize("pct, filled", [(0, 0), (50, 5), (99, 9), (100, 10)])
+def test_bar_fills_proportionally(pct, filled):
+    result = dash.bar(pct, width=10)
+    assert result == "█" * filled + "░" * (10 - filled)
+    assert len(result) == 10
+
+
+def test_bar_uses_custom_characters():
+    assert dash.bar(50, width=4, filled_char="#", empty_char=".") == "##.."
+
+
+def test_big_lines_renders_five_equal_rows():
+    rows = dash.big_lines("12 %", "green")
+    assert len(rows) == 5
+    assert {len(r.plain) for r in rows} == {1 + 4 * 4}  # indent + 4 znaki * (3 + odstęp)
+    assert all(isinstance(r, Text) and r.style == "green" for r in rows)
+
+
+def test_big_lines_is_case_insensitive_and_blank_for_unknown_glyphs():
+    assert [r.plain for r in dash.big_lines("k", "x")] == [r.plain for r in dash.big_lines("K", "x")]
+    unknown = dash.big_lines("?", "x")
+    assert all(r.plain.strip() == "" for r in unknown)
+
+
+def test_raspberry_rows_match_pattern_width():
+    for idx, (pattern, _) in enumerate(dash.RASPBERRY_PATTERN):
+        row = dash.raspberry_row(idx)
+        assert len(row.plain) == len(pattern)
+        assert "#" not in row.plain and "." not in row.plain  # zamienione na bloki
+
+
+def test_compose_truncates_left_column_and_appends_art():
+    left = Text("x" * 80)
+    art = Text("ART")
+    row = dash.compose(left, art, left_width=43)
+    assert len(row.plain) == 43 + 3
+    assert row.plain.endswith("ART")
+
+
+def test_pad_rows_pads_to_target_height():
+    rows = dash.pad_rows([Text("a"), Text("b")])
+    assert len(rows) == dash.CONTENT_ROWS
+    assert rows[0].plain == "a" and rows[-1].plain == ""
+
+
+def test_pad_rows_truncates_wide_rows_and_extra_rows():
+    wide = Text("w" * (dash.CONTENT_WIDTH + 30))
+    rows = dash.pad_rows([wide] * (dash.CONTENT_ROWS + 5))
+    assert len(rows) == dash.CONTENT_ROWS
+    assert all(len(r.plain) == dash.CONTENT_WIDTH for r in rows)
+
+
+def test_pad_rows_keeps_non_text_renderables_untouched():
+    marker = object()
+    assert dash.pad_rows([marker], target=2)[0] is marker
+
+
+# ── polecenia systemowe (podmienione run) ───────────────────────────────────
+def test_run_returns_stripped_output(monkeypatch):
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **k: "  hello\n")
+    assert dash.run("anything") == "hello"
+
+
+def test_run_swallows_errors(monkeypatch):
+    def boom(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, "cmd")
+
+    monkeypatch.setattr(subprocess, "check_output", boom)
+    assert dash.run("anything") == ""
+
+
+def test_get_docker_containers_parses_tab_separated_rows(monkeypatch):
+    monkeypatch.setattr(dash, "run", lambda cmd: "web\tUp 2 hours\ndb\tExited (0) 3 days ago\nbroken line")
+    assert dash.get_docker_containers() == [("web", "Up 2 hours"), ("db", "Exited (0) 3 days ago")]
+
+
+def test_get_docker_containers_empty_when_docker_unavailable(monkeypatch):
+    monkeypatch.setattr(dash, "run", lambda cmd: "")
+    assert dash.get_docker_containers() == []
+
+
+@pytest.mark.parametrize("output, expected", [("192.168.1.5 10.0.0.1 ", "192.168.1.5"), ("", "?")])
+def test_get_local_ip(monkeypatch, output, expected):
+    monkeypatch.setattr(dash, "run", lambda cmd: output.strip())
+    assert dash.get_local_ip() == expected
+
+
+@pytest.mark.parametrize("output, expected", [("100.64.0.1\nfd7a::1", "100.64.0.1"), ("", "-")])
+def test_get_tailscale_ip(monkeypatch, output, expected):
+    monkeypatch.setattr(dash, "run", lambda cmd: output)
+    assert dash.get_tailscale_ip() == expected
+
+
+# ── odczyty z /sys i /etc ───────────────────────────────────────────────────
+def test_get_cpu_temp_converts_millidegrees():
+    with mock.patch("builtins.open", mock.mock_open(read_data="51234\n")):
+        assert dash.get_cpu_temp() == pytest.approx(51.234)
+
+
+@pytest.mark.parametrize("failure", [OSError("no such file"), None])
+def test_get_cpu_temp_returns_none_on_error(failure):
+    opener = mock.mock_open(read_data="not-a-number")
+    if failure:
+        opener.side_effect = failure
+    with mock.patch("builtins.open", opener):
+        assert dash.get_cpu_temp() is None
+
+
+def test_get_os_release_strips_gnu_linux_prefix():
+    data = 'NAME="Debian GNU/Linux"\nPRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\nID=debian\n'
+    with mock.patch("builtins.open", mock.mock_open(read_data=data)):
+        assert dash.get_os_release() == "Debian 12 (bookworm)"
+
+
+def test_get_os_release_unknown_when_file_missing():
+    with mock.patch("builtins.open", side_effect=FileNotFoundError):
+        assert dash.get_os_release() == "Unknown"
+
+
+# ── check_host: ping i cache ────────────────────────────────────────────────
+PING_OK = "64 bytes from server: icmp_seq=1 ttl=64 time=12.7 ms"
+
+
+def test_check_host_online(monkeypatch):
+    monkeypatch.setattr(dash, "run", lambda cmd: PING_OK)
+    assert dash.check_host("server") == ("online 13ms", "green")
+
+
+def test_check_host_offline(monkeypatch):
+    monkeypatch.setattr(dash, "run", lambda cmd: "")
+    assert dash.check_host("server") == ("offline", "bold red")
+
+
+def test_check_host_caches_result_per_host(monkeypatch):
+    calls = []
+    monkeypatch.setattr(dash, "run", lambda cmd: calls.append(cmd) or PING_OK)
+    dash.check_host("a")
+    dash.check_host("a")
+    dash.check_host("b")
+    assert len(calls) == 2
+
+
+def test_check_host_refreshes_after_cache_expires(monkeypatch):
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(dash.time, "time", lambda: clock["now"])
+    outputs = iter([PING_OK, ""])
+    monkeypatch.setattr(dash, "run", lambda cmd: next(outputs))
+    assert dash.check_host("a")[0] == "online 13ms"
+    clock["now"] += 5
+    assert dash.check_host("a")[0] == "online 13ms"  # nadal z cache
+    clock["now"] += 10
+    assert dash.check_host("a") == ("offline", "bold red")
