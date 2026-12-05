@@ -30,14 +30,14 @@ What's done:
   Raspberry Pi OS / Debian 13 (trixie)
 - SPI touchscreen (MPI3501 / `tft35a` overlay) confirmed working: `dtparam=spi=on` +
   `dtoverlay=tft35a:rotate=90` appended to `/boot/firmware/config.txt` (existing config preserved,
-  not overwritten — see note below if you're using `goodtft/LCD-show` yourself), console mapped
+  not overwritten - see note below if you're using `goodtft/LCD-show` yourself), console mapped
   onto the panel's framebuffer via `fbcon=map:10`, font forced to VGA 8x16 via
   `fbcon=font:VGA8x16` in `cmdline.txt` for a readable **60×20** character grid
 - `dashboard.py` rewritten for the 60×20 grid as **three auto-rotating pages** (6s each):
   **SYSTEM** (big CPU% readout + pixel-art raspberry, cores, temp, mem/swap/disk),
   **DOCKER** (running-container count + container list), **NET** (downlink rate, throughput
   history, Tailscale mesh reachability, LAN/TS addresses). Headline metric on each page is drawn
-  with 5-row block digits — bigger glyphs without shrinking the usable grid
+  with 5-row block digits - bigger glyphs without shrinking the usable grid
 - tmux status bar turned **off** in `tmux.conf`: it reserved a row, leaving only 60×19, which
   silently cut the dashboard's last line
 
@@ -48,7 +48,7 @@ What's **not** done yet:
 
 > **If you're adapting a different generic 3.5" SPI panel via `goodtft/LCD-show`:** don't run the
 > install script as-is on Bookworm/Trixie. It replaces the entire `config.txt` with its own
-> bundled legacy template rather than appending to yours — on this hardware that would have
+> bundled legacy template rather than appending to yours - on this hardware that would have
 > dropped `arm_64bit=1`, `dtoverlay=vc4-kms-v3d`, and other settings already in place. Pull just
 > the overlay blob (`usr/<name>-overlay.dtb`) and append the two or three relevant lines by hand
 > instead.
@@ -57,7 +57,7 @@ Track progress before relying on anything below as a finished setup.
 
 ## What this is (target state)
 
-`Cyberdeck-RPi-4` turns a Raspberry Pi 4 into a dedicated, always-on terminal console — a live
+`Cyberdeck-RPi-4` turns a Raspberry Pi 4 into a dedicated, always-on terminal console - a live
 system dashboard that boots directly into a full-screen `tty1` on a small SPI display, no login
 prompt, no graphical stack.
 
@@ -65,20 +65,20 @@ prompt, no graphical stack.
 
 - Live system info panel (OS, kernel, uptime, packages, CPU, memory, disk)
 - Debian-style ASCII logo, colored to match hardware/software state
-- Per-core CPU load, memory/swap/disk bars — all threshold-colored (green → yellow → red)
+- Per-core CPU load, memory/swap/disk bars - all threshold-colored (green → yellow → red)
 - Network throughput (up/down)
 - Live reachability check for other machines on the Tailscale mesh
 - Top processes table
 - Shortcuts / quick-commands / recent-commands reference panels
-- Autologin scoped to `tty1` — other virtual terminals (`Alt`+`F2`..`F6`) stay untouched for normal work
+- Autologin scoped to `tty1` - other virtual terminals (`Alt`+`F2`..`F6`) stay untouched for normal work
 
 ## Tech stack
 
-- **Raspberry Pi OS Lite (64-bit)** — pure console, no display server at all
-- **Python 3 + [`rich`](https://github.com/Textualize/rich)** — the dashboard itself
-- **tmux** — persistent session, survives SSH disconnects
-- **systemd** — autologin scoped to `tty1` only (`tty2`–`tty6` stay clean logins)
-- **Tailscale** — mesh access to the rest of the fleet, status shown live on the dashboard
+- **Raspberry Pi OS Lite (64-bit)** - pure console, no display server at all
+- **Python 3 + [`rich`](https://github.com/Textualize/rich)** - the dashboard itself
+- **tmux** - persistent session, survives SSH disconnects
+- **systemd** - autologin scoped to `tty1` only (`tty2`–`tty6` stay clean logins)
+- **Tailscale** - mesh access to the rest of the fleet, status shown live on the dashboard
 
 ## Hardware (target)
 
@@ -90,7 +90,7 @@ prompt, no graphical stack.
 | Network | WiFi + Tailscale mesh |
 
 > **Note:** a Pi has no battery, so the battery panel/field from the original Yoga dashboard is
-> effectively dead weight here — `psutil.sensors_battery()` just returns `n/a`. It hasn't been
+> effectively dead weight here - `psutil.sensors_battery()` just returns `n/a`. It hasn't been
 > ripped out yet since the layout is getting redesigned anyway.
 
 ## Getting started
@@ -118,7 +118,7 @@ sudo systemctl restart getty@tty1
 Edit `dashboard.py` to point the Tailscale host variables at whatever hostnames show up in
 `tailscale status` for your own mesh.
 
-SPI screen setup and the compact-layout redesign are tracked as open work — not covered by the
+SPI screen setup and the compact-layout redesign are tracked as open work - not covered by the
 install steps above yet.
 
 ## Architecture
@@ -142,4 +142,4 @@ Stable / low activity (the build is still marked work in progress, see above).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT - see [LICENSE](LICENSE).
