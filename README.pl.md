@@ -30,14 +30,14 @@ Co jest zrobione:
   działa Raspberry Pi OS / Debian 13 (trixie)
 - Ekran dotykowy SPI (MPI3501 / overlay `tft35a`) potwierdzony jako działający: dopisane
   `dtparam=spi=on` + `dtoverlay=tft35a:rotate=90` do `/boot/firmware/config.txt` (istniejący
-  config zachowany, nie nadpisany — patrz notka niżej jeśli sam używasz `goodtft/LCD-show`),
+  config zachowany, nie nadpisany - patrz notka niżej jeśli sam używasz `goodtft/LCD-show`),
   konsola zmapowana na framebuffer panelu przez `fbcon=map:10`, font wymuszony na VGA 8x16 przez
   `fbcon=font:VGA8x16` w `cmdline.txt` dla czytelnej siatki **60×20** znaków
 - `dashboard.py` przepisany pod siatkę 60×20 jako **trzy automatycznie przełączane strony**
   (co 6s): **SYSTEM** (duży odczyt CPU% + pixel-artowa malinka, rdzenie, temperatura,
   mem/swap/dysk), **DOCKER** (licznik działających kontenerów + lista), **NET** (downlink,
   historia ruchu, dostępność hostów Tailscale, adresy LAN/TS). Kluczowa metryka każdej strony
-  rysowana cyframi blokowymi wysokimi na 5 wierszy — większe znaki bez zmniejszania siatki
+  rysowana cyframi blokowymi wysokimi na 5 wierszy - większe znaki bez zmniejszania siatki
 - pasek statusu tmux **wyłączony** w `tmux.conf`: zabierał wiersz, zostawiając tylko 60×19,
   przez co ostatnia linia dashboardu była po cichu ucinana
 
@@ -48,7 +48,7 @@ Co **nie** jest jeszcze zrobione:
 
 > **Jeśli adaptujesz inny generyczny panel 3.5" SPI przez `goodtft/LCD-show`:** nie uruchamiaj
 > skryptu instalacyjnego wprost na Bookwormie/Trixie. Podmienia on cały `config.txt` swoim
-> bundlowanym, starym szablonem zamiast dopisywać do Twojego — na tym sprzęcie skasowałoby to
+> bundlowanym, starym szablonem zamiast dopisywać do Twojego - na tym sprzęcie skasowałoby to
 > `arm_64bit=1`, `dtoverlay=vc4-kms-v3d` i inne ustawienia już obecne. Zamiast tego wyciągnij sam
 > plik overlay (`usr/<nazwa>-overlay.dtb`) i dopisz ręcznie dwie-trzy istotne linijki.
 
@@ -56,7 +56,7 @@ Traktuj poniższą treść jako plan, nie gotową konfigurację, dopóki powyżs
 
 ## Czym to jest (stan docelowy)
 
-`Cyberdeck-RPi-4` zamienia Raspberry Pi 4 w dedykowaną, stale włączoną konsolę terminalową —
+`Cyberdeck-RPi-4` zamienia Raspberry Pi 4 w dedykowaną, stale włączoną konsolę terminalową -
 żywy dashboard systemowy, który bootuje prosto w pełnoekranowy `tty1` na małym ekranie SPI, bez
 ekranu logowania, bez żadnej warstwy graficznej.
 
@@ -64,20 +64,20 @@ ekranu logowania, bez żadnej warstwy graficznej.
 
 - Panel informacji systemowych na żywo (OS, kernel, uptime, pakiety, CPU, pamięć, dysk)
 - ASCII logo w stylu Debiana, kolorowane zgodnie ze stanem sprzętu/oprogramowania
-- Obciążenie per-rdzeń CPU, paski pamięci/swapu/dysku — kolorowane progowo (zielony → żółty → czerwony)
+- Obciążenie per-rdzeń CPU, paski pamięci/swapu/dysku - kolorowane progowo (zielony → żółty → czerwony)
 - Przepustowość sieci (up/down)
 - Sprawdzanie dostępności innych maszyn w sieci Tailscale na żywo
 - Tabela najbardziej obciążających procesów
 - Panele ze skrótami / szybkimi komendami / historią ostatnich komend
-- Autologin ograniczony do `tty1` — pozostałe wirtualne terminale (`Alt`+`F2`..`F6`) zostają nietknięte do normalnej pracy
+- Autologin ograniczony do `tty1` - pozostałe wirtualne terminale (`Alt`+`F2`..`F6`) zostają nietknięte do normalnej pracy
 
 ## Stos technologiczny
 
-- **Raspberry Pi OS Lite (64-bit)** — czysta konsola, bez żadnego serwera graficznego
-- **Python 3 + [`rich`](https://github.com/Textualize/rich)** — sam dashboard
-- **tmux** — sesja przetrwa rozłączenie SSH
-- **systemd** — autologin ograniczony wyłącznie do `tty1` (`tty2`–`tty6` zostają czystym loginem)
-- **Tailscale** — dostęp do reszty floty urządzeń, status widoczny na żywo na dashboardzie
+- **Raspberry Pi OS Lite (64-bit)** - czysta konsola, bez żadnego serwera graficznego
+- **Python 3 + [`rich`](https://github.com/Textualize/rich)** - sam dashboard
+- **tmux** - sesja przetrwa rozłączenie SSH
+- **systemd** - autologin ograniczony wyłącznie do `tty1` (`tty2`–`tty6` zostają czystym loginem)
+- **Tailscale** - dostęp do reszty floty urządzeń, status widoczny na żywo na dashboardzie
 
 ## Sprzęt (docelowy)
 
@@ -89,7 +89,7 @@ ekranu logowania, bez żadnej warstwy graficznej.
 | Sieć | WiFi + sieć Tailscale |
 
 > **Uwaga:** Pi nie ma baterii, więc panel/pole baterii z oryginalnego dashboardu Yogi jest tu
-> martwym balastem — `psutil.sensors_battery()` po prostu zwraca `n/a`. Nie zostało jeszcze
+> martwym balastem - `psutil.sensors_battery()` po prostu zwraca `n/a`. Nie zostało jeszcze
 > wycięte, skoro layout i tak czeka na przeprojektowanie.
 
 ## Instalacja
@@ -117,7 +117,7 @@ sudo systemctl restart getty@tty1
 Zmień w `dashboard.py` zmienne z nazwami hostów Tailscale na te, jakie pokazuje `tailscale status`
 w Twojej własnej sieci.
 
-Konfiguracja ekranu SPI i przeprojektowanie na kompaktowy layout są otwartymi zadaniami — nie są
+Konfiguracja ekranu SPI i przeprojektowanie na kompaktowy layout są otwartymi zadaniami - nie są
 jeszcze objęte powyższymi krokami instalacji.
 
 ## Architektura
@@ -141,4 +141,4 @@ Stabilny / niska aktywność (projekt nadal oznaczony jako praca w toku, patrz w
 
 ## Licencja
 
-MIT — zobacz [LICENSE](LICENSE).
+MIT - zobacz [LICENSE](LICENSE).
