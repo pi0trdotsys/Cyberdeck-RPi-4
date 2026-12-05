@@ -1,26 +1,28 @@
 <div align="center">
 
-# cyberdeck-rpi-4
+# Cyberdeck RPi 4
 
-**A headless Raspberry Pi 4, stripped down to a pure-terminal dashboard.**
+**Minimalist TTY dashboard turning a Raspberry Pi 4 into a cyberdeck · Minimalistyczny dashboard TTY zmieniający Raspberry Pi 4 w cyberdeck**
+
+A headless Raspberry Pi 4, stripped down to a pure-terminal dashboard.
 
 No X11. No Wayland. No desktop environment. Just `tty1`, `tmux`, and Python.
+
+🇬🇧 English · [🇵🇱 Polski](README.pl.md)
 
 [![Raspberry Pi OS](https://img.shields.io/badge/Raspberry_Pi_OS-Lite_64--bit-A22846?style=flat-square&logo=raspberrypi&logoColor=white)](https://www.raspberrypi.com/software/)
 [![Python](https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![tmux](https://img.shields.io/badge/tmux-persistent_session-1BB91F?style=flat-square&logo=tmux&logoColor=white)](https://github.com/tmux/tmux)
 [![Tailscale](https://img.shields.io/badge/Tailscale-mesh_networking-4B5BFF?style=flat-square&logo=tailscale&logoColor=white)](https://tailscale.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-000000?style=flat-square)](LICENSE)
-
-🇬🇧 English&nbsp;&nbsp;|&nbsp;&nbsp;[🇵🇱 Polski](README.pl.md)
+[![License](https://img.shields.io/github/license/pi0trdotsys/Cyberdeck-RPi-4?style=flat-square)](LICENSE)
 
 </div>
 
 ---
 
-## ⚠️ Status: work in progress
+## ⚠️ Work in progress
 
-This repo is a fork-in-progress of [`yoga11e-cyberdeck`](https://github.com/pi0trdotsys/cyberdeck),
+This repo is a fork-in-progress of [`Cyberdeck-Yoga-11e`](https://github.com/pi0trdotsys/Cyberdeck-Yoga-11e),
 adapted for a Raspberry Pi 4 driving a **3.5" 480×320 SPI touchscreen** instead of a laptop panel.
 
 What's done:
@@ -55,17 +57,9 @@ Track progress before relying on anything below as a finished setup.
 
 ## What this is (target state)
 
-`cyberdeck-rpi-4` turns a Raspberry Pi 4 into a dedicated, always-on terminal console — a live
+`Cyberdeck-RPi-4` turns a Raspberry Pi 4 into a dedicated, always-on terminal console — a live
 system dashboard that boots directly into a full-screen `tty1` on a small SPI display, no login
 prompt, no graphical stack.
-
-## Stack
-
-- **Raspberry Pi OS Lite (64-bit)** — pure console, no display server at all
-- **Python 3 + [`rich`](https://github.com/Textualize/rich)** — the dashboard itself
-- **tmux** — persistent session, survives SSH disconnects
-- **systemd** — autologin scoped to `tty1` only (`tty2`–`tty6` stay clean logins)
-- **Tailscale** — mesh access to the rest of the fleet, status shown live on the dashboard
 
 ## Features
 
@@ -77,6 +71,14 @@ prompt, no graphical stack.
 - Top processes table
 - Shortcuts / quick-commands / recent-commands reference panels
 - Autologin scoped to `tty1` — other virtual terminals (`Alt`+`F2`..`F6`) stay untouched for normal work
+
+## Tech stack
+
+- **Raspberry Pi OS Lite (64-bit)** — pure console, no display server at all
+- **Python 3 + [`rich`](https://github.com/Textualize/rich)** — the dashboard itself
+- **tmux** — persistent session, survives SSH disconnects
+- **systemd** — autologin scoped to `tty1` only (`tty2`–`tty6` stay clean logins)
+- **Tailscale** — mesh access to the rest of the fleet, status shown live on the dashboard
 
 ## Hardware (target)
 
@@ -91,7 +93,7 @@ prompt, no graphical stack.
 > effectively dead weight here — `psutil.sensors_battery()` just returns `n/a`. It hasn't been
 > ripped out yet since the layout is getting redesigned anyway.
 
-## Install
+## Getting started
 
 ```bash
 sudo apt install -y python3-rich python3-psutil tmux figlet cmatrix curl
@@ -133,6 +135,10 @@ install steps above yet.
  server   orangepipc2  yoga11e
 (ThinkCentre)
 ```
+
+## Project status
+
+Stable / low activity (the build is still marked work in progress, see above).
 
 ## License
 
