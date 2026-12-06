@@ -33,9 +33,13 @@ try:
 except ImportError:  # sam dashboard.py bez modulu - zachowanie jak dotad
     screen_fade = None
 
-THINKCENTRE_HOST = "100.99.31.61"  # pc (dawniej "server"), ThinkCentre M715q
-ORANGEPI_HOST = "100.105.75.9"     # orangepipc2, IP z `tailscale status`
-YOGA_HOST = "100.115.56.43"        # yoga11e, IP z `tailscale status`
+# Wezly mesh: (nazwa z `tailscale status`, adres 100.x). IP jest stabilny i nie
+# wymaga MagicDNS, a nazwa zostaje na ekranie, zeby wiadomo bylo co to za host.
+MESH_NODES = (
+    ("pc", "100.99.31.61"),           # ThinkCentre M715q (dawniej "server")
+    ("orangepipc2", "100.105.75.9"),
+    ("yoga11e", "100.115.56.43"),
+)
 
 PAGE_SECONDS = 6     # co ile sekund zmienia sie strona
 TICK_SECONDS = 2     # co ile sekund odswiezaja sie dane
@@ -453,12 +457,13 @@ def page_net():
         Text(" » MESH", style=GREEN),
     ]
 
-    for host in (THINKCENTRE_HOST, ORANGEPI_HOST, YOGA_HOST):
-        text, style = check_host(host)
+    for name, address in MESH_NODES:
+        text, style = check_host(address)
         online = "online" in text
         row = Text(" ")
         row.append("█ " if online else "░ ", style=style if online else "bold red")
-        row.append(f"{host:<16}", style=DIM_GREEN if online else DIM)
+        row.append(f"{name:<12} ", style=DIM_GREEN if online else DIM)
+        row.append(f"{address:<13} ", style=DIM_GREEN if online else DIM)
         row.append(text, style=style if online else DIM)
         rows.append(row)
 

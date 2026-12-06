@@ -203,6 +203,12 @@ def test_get_os_release_unknown_when_file_missing():
 PING_OK = "64 bytes from server: icmp_seq=1 ttl=64 time=12.7 ms"
 
 
+def test_mesh_nodes_have_name_and_tailscale_ip():
+    for name, address in dash.MESH_NODES:
+        assert name
+        assert address.startswith("100.")
+
+
 def test_check_host_online(monkeypatch):
     monkeypatch.setattr(dash, "run", lambda cmd: PING_OK)
     assert dash.check_host("server") == ("online 13ms", "green")
