@@ -266,6 +266,13 @@ def test_alert_row_shows_banner_with_alerts():
     assert row.style == "black on red"
 
 
+def test_crt_off_frames_collapse_to_blank():
+    frames = dash.crt_off_frames()
+    assert len(frames) >= 3
+    assert frames[-1][1] == 0                    # ostatnia klatka bez opoznienia
+    assert all(delay > 0 for _, delay in frames[:-1])
+
+
 def test_every_page_keeps_content_height(monkeypatch):
     monkeypatch.setattr(dash, "check_host", lambda host: ("online 1ms", "green"))
     monkeypatch.setattr(dash, "get_local_ip", lambda: "192.168.1.5")

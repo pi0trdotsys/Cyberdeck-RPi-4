@@ -156,6 +156,21 @@ def test_stop_restores_screen_when_it_was_off(tmp_path):
     assert blank.read_text().strip() == "0"
 
 
+@requires_linux
+def test_blank_falls_back_to_ioctl_for_fb_device(tmp_path, monkeypatch):
+    import fcntl
+
+    fb = tmp_path / "fb0"
+    fb.write_text("")
+    calls = []
+    monkeypatch.setattr(fcntl, "ioctl",
+                        lambda fd, request, arg: calls.append((request, arg)))
+    fader, _ = make_fader(fb_device=str(fb))
+    fader._set_blanked(True)
+    fader._set_blanked(False)
+    assert calls == [(sf.FBIOBLANK, 1), (sf.FBIOBLANK, 0)]
+
+
 # ── przenosnosc: Windows bez O_NOCTTY i bez evdev ─────────────────────────
 def test_open_touch_device_without_o_noctty(tmp_path, monkeypatch):
     monkeypatch.delattr(os, "O_NOCTTY", raising=False)   # jak na Windowsie

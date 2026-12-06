@@ -504,6 +504,26 @@ def header_text(hostname, name, now, width=CONTENT_WIDTH, flash=False):
     return Text(line[:width], style=style)
 
 
+def crt_off_frames(width=CONTENT_WIDTH, height=20, delay=0.08):
+    """Krotka animacja gasnacej lampy CRT przed wygaszeniem ekranu.
+
+    Ten panel SPI nie ma sterowanego podswietlenia (brak backlightu w sysfs),
+    wiec to jedyny plynny efekt: linia -> kreska -> punkt -> czarno.
+    """
+    def centered(content):
+        rows = [Text("")] * height
+        rows[height // 2] = Text(content, style=DIM_GREEN)
+        return Group(*rows)
+
+    return [
+        (centered("─" * width), delay),
+        (centered("─" * (width // 2)), delay),
+        (centered("─" * (width // 6)), delay),
+        (centered("█"), delay * 2),
+        (Group(*[Text("")] * height), 0),
+    ]
+
+
 def build_frame(page_idx, flash=False):
     name, builder = PAGES[page_idx]
     hostname = os.uname().nodename
@@ -545,7 +565,13 @@ def main():
                 if fader and not fader.is_on():
                     # Ekran wygaszony - nie marnujemy renderu; krotki sen,
                     # zeby po dotknieciu szybko wrocic do rysowania.
-                    screen_was_on = False
+                    if screen_was_on:
+                        screen_was_on = False
+                        # Animacja gaszenia tylko raz na przejscie.
+                        for frame, delay in crt_off_frames():
+                            live.update(frame)
+                            if delay:
+                                time.sleep(delay)
                     time.sleep(0.2)
                     continue
                 if fader and not screen_was_on:

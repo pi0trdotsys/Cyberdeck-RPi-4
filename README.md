@@ -119,7 +119,8 @@ sudo systemctl restart getty@tty1
 Edit `dashboard.py` to point the Tailscale host variables at whatever hostnames show up in
 `tailscale status` for your own mesh (a MagicDNS name or the `100.x.y.z` address works).
 
-Touching the screen dims the backlight, the next touch wakes it - the first touch of a dimmed
+Touching the screen turns it off (a CRT power-off animation; the backlight is dimmed when the
+hardware exposes `/sys/class/backlight`), the next touch wakes it - the first touch of a blank
 screen only wakes it. `screen_fade.py` finds the touch panel by a name containing `touch`;
 override it with `SCREEN_FADE_TOUCH` (and the framebuffer with `SCREEN_FADE_FB`).
 

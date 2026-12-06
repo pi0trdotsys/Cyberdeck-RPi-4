@@ -118,9 +118,11 @@ sudo systemctl restart getty@tty1
 Zmień w `dashboard.py` zmienne z nazwami hostów Tailscale na te, jakie pokazuje `tailscale status`
 w Twojej własnej sieci (można wpisać nazwę z MagicDNS albo adres `100.x.y.z`).
 
-Dotknięcie ekranu wygasza podświetlenie, kolejne je wybudza - pierwsze dotknięcie wygaszonego
-ekranu tylko wybudza. `screen_fade.py` sam znajduje panel dotykowy po nazwie zawierającej
-`touch`; inne urządzenie wymuszasz przez `SCREEN_FADE_TOUCH` (a framebuffer przez `SCREEN_FADE_FB`).
+Dotknięcie ekranu gasi go (animacja gasnącej lampy CRT; podświetlenie jest przygaszane, jeśli
+sprzęt udostępnia `/sys/class/backlight`), kolejne dotknięcie wybudza - pierwsze dotknięcie
+wygaszonego ekranu tylko wybudza. `screen_fade.py` sam znajduje panel dotykowy po nazwie
+zawierającej `touch`; inne urządzenie wymuszasz przez `SCREEN_FADE_TOUCH` (a framebuffer przez
+`SCREEN_FADE_FB`).
 
 Konfiguracja ekranu SPI i przeprojektowanie na kompaktowy layout są otwartymi zadaniami - nie są
 jeszcze objęte powyższymi krokami instalacji.

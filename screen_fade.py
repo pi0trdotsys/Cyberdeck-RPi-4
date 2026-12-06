@@ -32,6 +32,10 @@ INPUT_EVENT = struct.Struct("@llHHi")
 
 IS_WINDOWS = os.name == "nt"
 
+# FBIOBLANK _IOW('F', 0x11, int) - blankowanie framebuffera bez zapisu do sysfs,
+# ktory czesto jest root-only, podczas gdy /dev/fbN nalezy do grupy video.
+FBIOBLANK = 0x40044611
+
 EVIOCGNAME_LEN = 256
 EVIOCGNAME = (2 << 30) | (EVIOCGNAME_LEN << 16) | (ord("E") << 8) | 0x06
 
@@ -109,11 +113,12 @@ class ScreenFader:
     """
 
     def __init__(self, touch_device=None, backlight_path=None, fb_blank_path=None,
-                 fade_steps=8, fade_interval=0.05, touch_debounce=0.3,
+                 fb_device=None, fade_steps=8, fade_interval=0.05, touch_debounce=0.3,
                  wake_cooldown=0.6, clock=time.monotonic, sleep=time.sleep):
         self.touch_device = touch_device
         self.backlight_path = backlight_path
         self.fb_blank_path = fb_blank_path
+        self.fb_device = fb_device
         self.fade_steps = max(int(fade_steps), 1)
         self.fade_interval = fade_interval
         self.touch_debounce = touch_debounce
@@ -160,11 +165,25 @@ class ScreenFader:
                 self._read_int(os.path.join(directory, "max_brightness"), 1), 1)
             self._saved_brightness = self._read_int(
                 self.backlight_path, self._max_brightness)
-        if self.fb_blank_path is None:
-            self.fb_blank_path = os.environ.get("SCREEN_FADE_FB")
-        if self.fb_blank_path is None:
-            candidates = sorted(glob.glob("/sys/class/graphics/fb*/blank"))
-            self.fb_blank_path = candidates[0] if candidates else None
+        if self.fb_blank_path is None and self.fb_device is None:
+            forced = os.environ.get("SCREEN_FADE_FB")
+            if forced:
+                if forced.startswith("/dev/"):
+                    self.fb_device = forced
+                else:
+                    self.fb_blank_path = forced
+        if self.fb_blank_path is None and self.fb_device is None:
+            # Preferuj sysfs, ale tylko gdy user naprawde moze tam pisac;
+            # inaczej zostaje ioctl na /dev/fbN (grupa video).
+            for path in sorted(glob.glob("/sys/class/graphics/fb*/blank")):
+                if os.access(path, os.W_OK):
+                    self.fb_blank_path = path
+                    break
+            else:
+                for path in sorted(glob.glob("/dev/fb*")):
+                    if os.access(path, os.W_OK):
+                        self.fb_device = path
+                        break
 
     def _apply_brightness(self, fraction):
         if not self.backlight_path:
@@ -173,8 +192,25 @@ class ScreenFader:
         self._write(self.backlight_path, min(max(level, 0), self._max_brightness))
 
     def _set_blanked(self, blanked):
-        if self.fb_blank_path:
-            self._write(self.fb_blank_path, 1 if blanked else 0)
+        if self.fb_blank_path and self._write(self.fb_blank_path, 1 if blanked else 0):
+            return
+        if self.fb_device:
+            self._blank_device(blanked)
+
+    def _blank_device(self, blanked):
+        """Blank przez ioctl FBIOBLANK - dziala bez sudo, gdy /sys/.../blank
+        jest root-only, a user ma dostep do /dev/fbN (grupa video)."""
+        try:
+            import fcntl
+            fd = os.open(self.fb_device, os.O_RDWR)
+        except OSError:
+            return
+        try:
+            fcntl.ioctl(fd, FBIOBLANK, 1 if blanked else 0)
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
 
     def _fade(self, turn_on):
         if turn_on:
