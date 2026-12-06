@@ -11,6 +11,7 @@ ekranie kosztowalaby polowe dostepnych wierszy (patrz README).
 Wymaga: python3-rich, python3-psutil
 """
 
+import math
 import os
 import re
 import subprocess
@@ -22,7 +23,6 @@ from rich.console import Console, Group
 from rich.text import Text
 from rich.rule import Rule
 from rich.panel import Panel
-from rich.table import Table
 from rich.live import Live
 from rich import box
 
@@ -63,6 +63,19 @@ DIM = "dim green"
 # Bez spacji na poziomie zerowym - inaczej przy braku ruchu sieciowego caly
 # wykres znika i wyglada jak zepsuty zamiast jak plaska linia bazowa.
 HIST_CHARS = "░▒▓█"
+HIST_LEN = 52        # probki historii sieci (2 s * 52 = 104 s okna, pelna szerokosc)
+
+# Progi per metryka (low, high). RPi throttluje przy ~80C, a microSD zapycha
+# sie szybciej niz RAM - jeden wspolny prog 40/75 mylil ostrzezenia.
+THRESHOLDS = {
+    "cpu": (70, 90),
+    "mem": (70, 90),
+    "swap": (30, 70),
+    "disk": (80, 95),
+    "temp": (65, 80),
+}
+
+WEEKDAYS = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")  # CP437-safe skroty
 
 # Malinka 13x10. Poprzednia wersja (gladka kula + szypulka) czytala sie jako
 # WISNIA - malina to owoc zbiorowy, wiec o rozpoznawalnosci decyduja widoczne
@@ -83,20 +96,32 @@ RASPBERRY_PATTERN = [
 ]
 
 
-def raspberry_row(idx):
-    """Buduje jeden wiersz malinki jako Text z kolorowaniem per-znak."""
+def raspberry_row(idx, cpu=0, temp=None, phase=0):
+    """Jeden wiersz malinki; liscie oddychaja z CPU, owoc ostrzega temperatura.
+
+    phase (0/1) zmienia sie co tick, wiec jasnosc lisci pulsuje bez dodatkowych
+    renderow; przy wysokim CPU/temp kolor przelacza sie na ostrzegawczy.
+    """
     pattern, leaf = RASPBERRY_PATTERN[idx]
-    bright = "bold green" if leaf else "bold red"
+    if leaf:
+        if cpu >= 80 or (temp or 0) >= 80:
+            style = "bold yellow"
+        elif cpu >= 40:
+            style = "bold green" if phase else "green"
+        else:
+            style = "green" if phase else "dim green"
+    else:
+        style = "bold red" if (temp is None or temp < 75) else "bold yellow"
     row = Text()
     for ch in pattern:
         if ch == " ":
             row.append(" ")
         elif ch == "#":
-            row.append("\u2588", style=bright)
+            row.append("\u2588", style=style)
         elif ch == ".":
             row.append("\u2591", style="red")  # szew miedzy pestkowcami
         else:
-            row.append(ch, style=bright)
+            row.append(ch, style=style)
     return row
 
 
@@ -166,10 +191,23 @@ def compose(left, art, left_width=43):
     return row
 
 
-def hist_bar(values):
-    vmax = max(values) or 1
+def hist_bar(values, vmax=None):
+    """Probka -> poziom 0-3 z HIST_CHARS.
+
+    Skala logarytmiczna: pojedynczy spike nie splaszcza reszty wykresu.
+    vmax pozwala wspolnie skalowac dn/up, zeby oba kierunki byly porownywalne.
+    """
+    values = list(values)
+    if vmax is None:
+        vmax = max(values) or 1
     idx_max = len(HIST_CHARS) - 1
-    return "".join(HIST_CHARS[min(int((v / vmax) * idx_max), idx_max)] for v in values)
+    if vmax <= 0:
+        return HIST_CHARS[0] * len(values)
+    scale = math.log1p(vmax)
+    return "".join(
+        HIST_CHARS[min(int((math.log1p(v) / scale) * idx_max), idx_max)]
+        for v in values
+    )
 
 
 def threshold_color(pct, low=40, high=75):
@@ -182,8 +220,20 @@ def threshold_color(pct, low=40, high=75):
 
 
 def bar(pct, width=10, filled_char="█", empty_char="░"):
-    filled = int((pct / 100) * width)
-    return filled_char * filled + empty_char * (width - filled)
+    """Pasek z czesciowym wypełnieniem: komorka graniczna to ▒ albo ▓.
+
+    Dzieki temu 43% przy szerokosci 10 daje "████▒░░░░░" zamiast "████░░░░░░"
+    - trzy stany zamiast dwoch bez zmiany szerokosci.
+    """
+    pct = min(max(pct, 0.0), 100.0)
+    exact = pct / 100 * width
+    filled = int(exact)
+    remainder = exact - filled
+    cells = filled_char * filled
+    if filled < width and remainder > 0:
+        cells += "▒" if remainder < 0.5 else "▓"
+        filled += 1
+    return cells + empty_char * (width - filled)
 
 
 def get_os_release():
@@ -232,8 +282,32 @@ def get_docker_containers():
     return rows
 
 
+def docker_status(status):
+    """Krotki kod statusu Dockera -> (tekst, styl)."""
+    s = status.lower()
+    if s.startswith("up"):
+        if "unhealthy" in s:
+            return "SICK", "bold red"
+        if "healthy" in s:
+            return "UP +", "green"
+        return "UP", "green"
+    if s.startswith("exited"):
+        match = re.search(r"\((\d+)\)", status)
+        return (f"EXIT {match.group(1)}" if match else "EXIT"), "bold red"
+    for prefix, code, style in (
+        ("restarting", "RST", "yellow"),
+        ("paused", "PAUSE", "yellow"),
+        ("created", "NEW", "yellow"),
+        ("dead", "DEAD", "bold red"),
+    ):
+        if s.startswith(prefix):
+            return code, style
+    return status[:8].upper(), DIM_GREEN
+
+
 _last_net = psutil.net_io_counters()
-_net_hist = deque([0] * 24, maxlen=24)
+_net_down_hist = deque([0] * HIST_LEN, maxlen=HIST_LEN)
+_net_up_hist = deque([0] * HIST_LEN, maxlen=HIST_LEN)
 _net_rates = {"down": 0.0, "up": 0.0}
 
 
@@ -243,7 +317,8 @@ def sample_net():
     down = max(net_now.bytes_recv - _last_net.bytes_recv, 0) / TICK_SECONDS
     up = max(net_now.bytes_sent - _last_net.bytes_sent, 0) / TICK_SECONDS
     _last_net = net_now
-    _net_hist.append(down + up)
+    _net_down_hist.append(down)
+    _net_up_hist.append(up)
     _net_rates["down"], _net_rates["up"] = down, up
 
 
@@ -273,39 +348,56 @@ def page_system():
     h, m = int(uptime_s // 3600), int((uptime_s % 3600) // 60)
 
     temp_str = f"{temp:.0f}C" if temp is not None else "n/a"
+    phase = int(time.time() / TICK_SECONDS) % 2
 
     # Lewa kolumna: 8 wierszy zestawionych 1:1 z 8 wierszami malinki.
     left = [
         Text(""),
         Text("  CPU LOAD", style=DIM_GREEN),
-        *big_lines(f"{cpu_avg:.0f}%", threshold_color(cpu_avg), indent="  "),
+        *big_lines(f"{cpu_avg:.0f}%", threshold_color(cpu_avg, *THRESHOLDS["cpu"]), indent="  "),
         Text(""),
         Text.assemble(("  Ld ", DIM_GREEN), (f"{load1:.2f}", GREEN),
                       ("   Temp ", DIM_GREEN),
-                      (temp_str, threshold_color(temp or 0, 60, 75))),
+                      (temp_str, threshold_color(temp or 0, *THRESHOLDS["temp"]))),
         Text(""),
     ]
 
     rows = []
     for i in range(len(RASPBERRY_PATTERN)):
         cell = left[i] if i < len(left) else Text("")
-        rows.append(compose(cell, raspberry_row(i)))
+        rows.append(compose(cell, raspberry_row(i, cpu_avg, temp, phase)))
 
-    # Rdzenie: tylko 4 na Pi 4, ale ograniczamy jawnie - na maszynie z 8+
-    # rdzeniami linia inaczej zawijala sie na nastepny wiersz.
-    core_str = " ".join(f"{p:>3.0f}" for p in per_cpu[:4])
+    # Minibary zamiast liczb: 4 rdzenie po 3 komorki czytaja sie wzrokiem.
+    # Ograniczamy jawnie - na maszynie z 8+ rdzeniami linia by sie zawinela.
+    core_str = " ".join(bar(p, width=3) for p in per_cpu[:4])
+
+    mem_color = threshold_color(mem.percent, *THRESHOLDS["mem"])
+    swap_color = threshold_color(swap.percent, *THRESHOLDS["swap"])
+    disk_color = threshold_color(disk.percent, *THRESHOLDS["disk"])
+
+    alerts = []
+    if cpu_avg >= THRESHOLDS["cpu"][1]:
+        alerts.append(f"CPU {cpu_avg:.0f}%")
+    if mem.percent >= THRESHOLDS["mem"][1]:
+        alerts.append(f"MEM {mem.percent:.0f}%")
+    if swap.percent >= THRESHOLDS["swap"][1]:
+        alerts.append(f"SWAP {swap.percent:.0f}%")
+    if disk.percent >= THRESHOLDS["disk"][1]:
+        alerts.append(f"DISK {disk.percent:.0f}%")
+    if temp is not None and temp >= THRESHOLDS["temp"][1]:
+        alerts.append(f"TEMP {temp:.0f}C")
 
     rows += [
-        Rule(style=DIM),
-        Text.assemble((" Cores ", DIM_GREEN), (core_str, DIM_GREEN),
-                      ("   Up ", DIM_GREEN), (f"{h}h{m:02d}m", GREEN)),
-        Text.assemble((" Mem  ", DIM_GREEN), (bar(mem.percent, 20), threshold_color(mem.percent)),
-                      (f" {mem.percent:>3.0f}%", threshold_color(mem.percent)),
+        alert_row(alerts),
+        Text.assemble((" CORES ", DIM_GREEN), (core_str, DIM_GREEN),
+                      ("  UP ", DIM_GREEN), (f"{h}h{m:02d}m", GREEN)),
+        Text.assemble((" MEM  ", DIM_GREEN), (bar(mem.percent, 20), mem_color),
+                      (f" {mem.percent:>3.0f}%", mem_color),
                       (f" {mem.used/1e9:.1f}G", DIM_GREEN)),
-        Text.assemble((" Swap ", DIM_GREEN), (bar(swap.percent, 20), threshold_color(swap.percent, 20, 60)),
-                      (f" {swap.percent:>3.0f}%", threshold_color(swap.percent, 20, 60))),
-        Text.assemble((" Disk ", DIM_GREEN), (bar(disk.percent, 20), threshold_color(disk.percent)),
-                      (f" {disk.percent:>3.0f}%", threshold_color(disk.percent)),
+        Text.assemble((" SWAP ", DIM_GREEN), (bar(swap.percent, 20), swap_color),
+                      (f" {swap.percent:>3.0f}%", swap_color)),
+        Text.assemble((" DISK ", DIM_GREEN), (bar(disk.percent, 20), disk_color),
+                      (f" {disk.percent:>3.0f}%", disk_color),
                       (f" {disk.used/1e9:.0f}/{disk.total/1e9:.0f}G", DIM_GREEN)),
         Text.assemble((" ", DIM), (get_os_release(), DIM_GREEN)),
     ]
@@ -325,22 +417,22 @@ def page_docker():
     ]
 
     if not containers:
-        rows.append(Text(" (brak kontenerow - docker ps -a)", style=DIM))
+        rows.append(Text(" (no containers - docker ps -a)", style=DIM))
     else:
         # 9 wierszy na liste; jesli kontenerow wiecej, ostatni wiersz mowi ile
         # zostalo ukrytych - obciecie ma byc widoczne, nie ciche.
         limit = 8 if len(containers) <= 8 else 7
         for name, status in containers[:limit]:
-            up = status.lower().startswith("up")
-            style = "green" if up else "bold red"
+            code, style = docker_status(status)
+            marker = "█ " if style == "green" else ("▒ " if style == "yellow" else "░ ")
             row = Text(" ", style=style)
-            row.append("█ " if up else "░ ", style=style)
+            row.append(marker, style=style)
             row.append(f"{name[:20]:<20} ", style=DIM_GREEN)
-            row.append(status[:24], style=style)
+            row.append(f"{code:<8}", style=style)
             rows.append(row)
         hidden = len(containers) - limit
         if hidden > 0:
-            rows.append(Text(f"   +{hidden} wiecej", style=DIM))
+            rows.append(Text(f"   +{hidden} more", style=DIM))
 
     return pad_rows(rows)
 
@@ -348,24 +440,26 @@ def page_docker():
 def page_net():
     down_k = _net_rates["down"] / 1024
     up_k = _net_rates["up"] / 1024
+    hist_max = max(max(_net_down_hist), max(_net_up_hist), 1)
 
     rows = [
         Text(" DOWNLINK  KB/S", style=DIM_GREEN),
         *big_lines(f"{down_k:.0f}K", GREEN),
-        Text(""),
-        Text.assemble(("  up ", DIM_GREEN), (f"{up_k:>7.1f} KB/s", GREEN)),
-        Text.assemble(("  ", DIM), (hist_bar(_net_hist), GREEN),
-                      ("  ", DIM), (f"peak {max(_net_hist)/1024:.0f}K", DIM_GREEN)),
+        Text.assemble(("   tx ", DIM_GREEN), (f"{up_k:>7.1f} KB/s", GREEN),
+                      ("   peak ", DIM_GREEN), (f"{hist_max/1024:.0f}K", DIM_GREEN)),
+        Text.assemble((" dn ", DIM_GREEN), (hist_bar(_net_down_hist, hist_max), GREEN)),
+        Text.assemble((" up ", DIM_GREEN), (hist_bar(_net_up_hist, hist_max), GREEN)),
         Rule(style=DIM),
         Text(" » MESH", style=GREEN),
     ]
 
     for host in (THINKCENTRE_HOST, ORANGEPI_HOST, YOGA_HOST):
         text, style = check_host(host)
-        row = Text(" ", style=style)
-        row.append("█ " if "online" in text else "░ ", style=style)
-        row.append(f"{host:<16}", style=DIM_GREEN)
-        row.append(text, style=style)
+        online = "online" in text
+        row = Text(" ")
+        row.append("█ " if online else "░ ", style=style if online else "bold red")
+        row.append(f"{host:<16}", style=DIM_GREEN if online else DIM)
+        row.append(text, style=style if online else DIM)
         rows.append(row)
 
     rows += [
@@ -380,26 +474,44 @@ def page_net():
 PAGES = [("SYSTEM", page_system), ("DOCKER", page_docker), ("NET", page_net)]
 
 
-def build_frame(page_idx):
+def alert_row(alerts):
+    """Wiersz separatora: banner alertu, gdy sa krytyczne metryki, inaczej Rule."""
+    if not alerts:
+        return Rule(style=DIM)
+    return Text(" !! " + "  ".join(alerts) + " !!", style="black on red")
+
+
+def page_tabs(page_idx):
+    """Zakladki w subtitle panelu: nazwa strony + znacznik aktywnej."""
+    tabs = Text()
+    for i, (name, _) in enumerate(PAGES):
+        active = i == page_idx
+        style = GREEN if active else DIM
+        tabs.append(f"{name[:3]} ", style=style)
+        tabs.append("█" if active else "░", style=style)
+        if i < len(PAGES) - 1:
+            tabs.append("  ", style=DIM)
+    return tabs
+
+
+def header_text(hostname, name, now, width=CONTENT_WIDTH, flash=False):
+    """Pasek naglowka w reverse-video - zawsze dokladnie `width` znakow."""
+    right = f"{now} "
+    left = f" {hostname}  » {name}"
+    left = left[:max(width - len(right), 0)]
+    line = left + " " * max(width - len(left) - len(right), 0) + right
+    style = "reverse bold green" if flash else "reverse green"
+    return Text(line[:width], style=style)
+
+
+def build_frame(page_idx, flash=False):
     name, builder = PAGES[page_idx]
     hostname = os.uname().nodename
-    now = datetime.now().strftime("%d.%m %H:%M")
+    now_dt = datetime.now()
+    now = f"{WEEKDAYS[now_dt.weekday()]} {now_dt.strftime('%d.%m %H:%M')}"
 
-    header = Table.grid(expand=True)
-    header.add_column(justify="left")
-    header.add_column(justify="right")
-    header.add_row(
-        Text.assemble((f" {hostname}", GREEN), ("  » ", DIM), (name, GREEN)),
-        Text(f"{now} ", style=DIM_GREEN),
-    )
-
-    # Wskaznik strony blokami - CP437-safe, czytelny nawet przy 8x16.
-    dots = Text()
-    for i in range(len(PAGES)):
-        dots.append("███" if i == page_idx else "░░░", style=GREEN if i == page_idx else DIM)
-        dots.append(" ", style=DIM)
-
-    body = [header, Rule(style=DIM_GREEN)] + builder()
+    body = [header_text(hostname, name, now, flash=flash),
+            Rule(style=DIM_GREEN)] + builder()
 
     return Panel(
         Group(*body),
@@ -407,7 +519,7 @@ def build_frame(page_idx):
         border_style=GREEN,
         title="QTECHCORE // RPI4",
         title_align="center",
-        subtitle=dots,
+        subtitle=page_tabs(page_idx),
         subtitle_align="center",
         padding=(0, 1),
     )
@@ -442,7 +554,12 @@ def main():
                     live.update(build_frame(page_idx))
                 time.sleep(TICK_SECONDS)
                 sample_net()
-                page_idx = int((time.time() - started) / PAGE_SECONDS) % len(PAGES)
+                new_idx = int((time.time() - started) / PAGE_SECONDS) % len(PAGES)
+                if new_idx != page_idx:
+                    # Krotki inverse-flash naglowka jako animacja przejscia.
+                    live.update(build_frame(new_idx, flash=True))
+                    time.sleep(0.15)
+                    page_idx = new_idx
                 live.update(build_frame(page_idx))
     finally:
         if fader:

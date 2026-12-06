@@ -4,6 +4,7 @@ import subprocess
 from unittest import mock
 
 import pytest
+from rich.rule import Rule
 from rich.text import Text
 
 import dashboard as dash
@@ -21,7 +22,7 @@ def clean_host_cache():
     "values, expected",
     [
         ([0, 0, 0], "░░░"),
-        ([1, 2, 4], "░▒█"),
+        ([1, 2, 4], "▒▓█"),
         ([4, 4], "██"),
         ([], None),
     ],
@@ -32,6 +33,11 @@ def test_hist_bar(values, expected):
             dash.hist_bar(values)
     else:
         assert dash.hist_bar(values) == expected
+
+
+def test_hist_bar_shared_scale_keeps_directions_comparable():
+    assert dash.hist_bar([100], vmax=100) == "█"
+    assert dash.hist_bar([100], vmax=10**9) == "░"
 
 
 @pytest.mark.parametrize(
@@ -47,11 +53,21 @@ def test_threshold_color_custom_limits():
     assert dash.threshold_color(95, low=60, high=90) == "bold red"
 
 
-@pytest.mark.parametrize("pct, filled", [(0, 0), (50, 5), (99, 9), (100, 10)])
-def test_bar_fills_proportionally(pct, filled):
+@pytest.mark.parametrize("pct, expected", [
+    (0, "░░░░░░░░░░"),
+    (50, "█████░░░░░"),
+    (99, "█████████▓"),
+    (100, "██████████"),
+])
+def test_bar_fills_proportionally(pct, expected):
     result = dash.bar(pct, width=10)
-    assert result == "█" * filled + "░" * (10 - filled)
+    assert result == expected
     assert len(result) == 10
+
+
+def test_bar_marks_partial_boundary_cell():
+    assert dash.bar(43, width=10) == "████▒░░░░░"
+    assert dash.bar(45, width=10) == "████▓░░░░░"
 
 
 def test_bar_uses_custom_characters():
@@ -128,6 +144,23 @@ def test_get_docker_containers_empty_when_docker_unavailable(monkeypatch):
     assert dash.get_docker_containers() == []
 
 
+@pytest.mark.parametrize(
+    "status, expected",
+    [
+        ("Up 2 hours (healthy)", ("UP +", "green")),
+        ("Up 2 hours (unhealthy)", ("SICK", "bold red")),
+        ("Up 3 minutes", ("UP", "green")),
+        ("Exited (0) 3 days ago", ("EXIT 0", "bold red")),
+        ("Restarting (1) 5 seconds ago", ("RST", "yellow")),
+        ("Paused", ("PAUSE", "yellow")),
+        ("Created", ("NEW", "yellow")),
+        ("Dead", ("DEAD", "bold red")),
+    ],
+)
+def test_docker_status_short_codes(status, expected):
+    assert dash.docker_status(status) == expected
+
+
 @pytest.mark.parametrize("output, expected", [("192.168.1.5 10.0.0.1 ", "192.168.1.5"), ("", "?")])
 def test_get_local_ip(monkeypatch, output, expected):
     monkeypatch.setattr(dash, "run", lambda cmd: output.strip())
@@ -199,3 +232,44 @@ def test_check_host_refreshes_after_cache_expires(monkeypatch):
     assert dash.check_host("a")[0] == "online 13ms"  # nadal z cache
     clock["now"] += 10
     assert dash.check_host("a") == ("offline", "bold red")
+
+
+# ── ramka i budzet wierszy ──────────────────────────────────────────────────
+def test_header_text_has_exact_width_and_content():
+    header = dash.header_text("raspberrypi4", "SYSTEM", "Mo 07.12 14:05")
+    assert len(header.plain) == dash.CONTENT_WIDTH
+    assert header.plain.startswith(" raspberrypi4")
+    assert header.plain.endswith("14:05 ")
+
+
+def test_header_text_truncates_long_hostname():
+    header = dash.header_text("x" * 100, "SYSTEM", "Mo 07.12 14:05")
+    assert len(header.plain) == dash.CONTENT_WIDTH
+    assert header.plain.endswith("14:05 ")
+
+
+def test_page_tabs_marks_only_active_page():
+    tabs = dash.page_tabs(1)
+    assert tabs.plain.count("█") == 1
+    for name in ("SYS", "DOC", "NET"):
+        assert name in tabs.plain
+
+
+def test_alert_row_is_rule_without_alerts():
+    assert isinstance(dash.alert_row([]), Rule)
+
+
+def test_alert_row_shows_banner_with_alerts():
+    row = dash.alert_row(["CPU 94%", "TEMP 81C"])
+    assert isinstance(row, Text)
+    assert row.plain == " !! CPU 94%  TEMP 81C !!"
+    assert row.style == "black on red"
+
+
+def test_every_page_keeps_content_height(monkeypatch):
+    monkeypatch.setattr(dash, "check_host", lambda host: ("online 1ms", "green"))
+    monkeypatch.setattr(dash, "get_local_ip", lambda: "192.168.1.5")
+    monkeypatch.setattr(dash, "get_tailscale_ip", lambda: "100.64.0.1")
+    monkeypatch.setattr(dash, "get_docker_containers", lambda: [("web", "Up 2 hours")])
+    for builder in (dash.page_system, dash.page_docker, dash.page_net):
+        assert len(builder()) == dash.CONTENT_ROWS
