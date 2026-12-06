@@ -100,6 +100,7 @@ sudo apt install -y python3-rich python3-psutil tmux figlet cmatrix curl
 
 mkdir -p ~/.config/dashboard ~/.config/tmux
 cp dashboard.py       ~/.config/dashboard/dashboard.py
+cp screen_fade.py     ~/.config/dashboard/screen_fade.py
 cp tmux.conf          ~/.config/tmux/tmux.conf
 cp boot.sh            ~/.config/tmux/boot.sh
 cp session.sh         ~/.config/tmux/session.sh
@@ -116,7 +117,11 @@ sudo systemctl restart getty@tty1
 ```
 
 Edit `dashboard.py` to point the Tailscale host variables at whatever hostnames show up in
-`tailscale status` for your own mesh.
+`tailscale status` for your own mesh (a MagicDNS name or the `100.x.y.z` address works).
+
+Touching the screen dims the backlight, the next touch wakes it - the first touch of a dimmed
+screen only wakes it. `screen_fade.py` finds the touch panel by a name containing `touch`;
+override it with `SCREEN_FADE_TOUCH` (and the framebuffer with `SCREEN_FADE_FB`).
 
 SPI screen setup and the compact-layout redesign are tracked as open work - not covered by the
 install steps above yet.
@@ -132,7 +137,7 @@ install steps above yet.
              |
       Tailscale mesh
      /       |        \
- server   orangepipc2  yoga11e
+ pc   orangepipc2  yoga11e
 (ThinkCentre)
 ```
 

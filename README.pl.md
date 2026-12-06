@@ -99,6 +99,7 @@ sudo apt install -y python3-rich python3-psutil tmux figlet cmatrix curl
 
 mkdir -p ~/.config/dashboard ~/.config/tmux
 cp dashboard.py       ~/.config/dashboard/dashboard.py
+cp screen_fade.py     ~/.config/dashboard/screen_fade.py
 cp tmux.conf          ~/.config/tmux/tmux.conf
 cp boot.sh            ~/.config/tmux/boot.sh
 cp session.sh         ~/.config/tmux/session.sh
@@ -115,7 +116,11 @@ sudo systemctl restart getty@tty1
 ```
 
 Zmień w `dashboard.py` zmienne z nazwami hostów Tailscale na te, jakie pokazuje `tailscale status`
-w Twojej własnej sieci.
+w Twojej własnej sieci (można wpisać nazwę z MagicDNS albo adres `100.x.y.z`).
+
+Dotknięcie ekranu wygasza podświetlenie, kolejne je wybudza - pierwsze dotknięcie wygaszonego
+ekranu tylko wybudza. `screen_fade.py` sam znajduje panel dotykowy po nazwie zawierającej
+`touch`; inne urządzenie wymuszasz przez `SCREEN_FADE_TOUCH` (a framebuffer przez `SCREEN_FADE_FB`).
 
 Konfiguracja ekranu SPI i przeprojektowanie na kompaktowy layout są otwartymi zadaniami - nie są
 jeszcze objęte powyższymi krokami instalacji.
@@ -131,7 +136,7 @@ jeszcze objęte powyższymi krokami instalacji.
              |
        sieć Tailscale
      /       |        \
- server   orangepipc2  yoga11e
+ pc   orangepipc2  yoga11e
 (ThinkCentre)
 ```
 

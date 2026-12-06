@@ -28,9 +28,14 @@ from rich import box
 
 import psutil
 
-THINKCENTRE_HOST = "server"      # ThinkCentre M715q, nazwa z `tailscale status`
-ORANGEPI_HOST = "orangepipc2"    # Orange Pi PC2, nazwa z `tailscale status`
-YOGA_HOST = "yoga11e"            # Lenovo Yoga 11e, nazwa z `tailscale status`
+try:
+    import screen_fade
+except ImportError:  # sam dashboard.py bez modulu - zachowanie jak dotad
+    screen_fade = None
+
+THINKCENTRE_HOST = "100.99.31.61"  # pc (dawniej "server"), ThinkCentre M715q
+ORANGEPI_HOST = "100.105.75.9"     # orangepipc2, IP z `tailscale status`
+YOGA_HOST = "100.115.56.43"        # yoga11e, IP z `tailscale status`
 
 PAGE_SECONDS = 6     # co ile sekund zmienia sie strona
 TICK_SECONDS = 2     # co ile sekund odswiezaja sie dane
@@ -413,12 +418,35 @@ def main():
     # ktory ma tylko 16 kolorow ANSI, nie 256/truecolor jak terminal pod SSH.
     console = Console(color_system="standard")
     started = time.time()
-    with Live(build_frame(0), console=console, refresh_per_second=1, screen=True) as live:
-        while True:
-            time.sleep(TICK_SECONDS)
-            sample_net()
-            page_idx = int((time.time() - started) / PAGE_SECONDS) % len(PAGES)
-            live.update(build_frame(page_idx))
+
+    # Dotyk gasi/wybudza ekran; bez panelu dotykowego (albo na Windowsie)
+    # fader.start() zwraca False i dashboard dziala dokladnie jak dotad.
+    fader = screen_fade.ScreenFader() if screen_fade else None
+    if fader and not fader.start():
+        fader = None
+
+    page_idx = 0
+    screen_was_on = True
+    try:
+        with Live(build_frame(0), console=console, refresh_per_second=1, screen=True) as live:
+            while True:
+                if fader and not fader.is_on():
+                    # Ekran wygaszony - nie marnujemy renderu; krotki sen,
+                    # zeby po dotknieciu szybko wrocic do rysowania.
+                    screen_was_on = False
+                    time.sleep(0.2)
+                    continue
+                if fader and not screen_was_on:
+                    # Pierwszy render po wybudzeniu - bez czekania na tick.
+                    screen_was_on = True
+                    live.update(build_frame(page_idx))
+                time.sleep(TICK_SECONDS)
+                sample_net()
+                page_idx = int((time.time() - started) / PAGE_SECONDS) % len(PAGES)
+                live.update(build_frame(page_idx))
+    finally:
+        if fader:
+            fader.stop()
 
 
 if __name__ == "__main__":
