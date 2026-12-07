@@ -1,0 +1,52 @@
+# copyparty - wymiana plikow miedzy urzadzeniami (telefon <-> laptop) przez Raspberry Pi,
+# bez chmury i bez kabla. Przegladarka, wznawiane wysylanie (up2k) i WebDAV.
+#
+# Projekt pod karte SD i 2 GB RAM-u:
+#   * katalog wymiany (/w/drop) to tmpfs, czyli RAM - zero zapisow na SD,
+#   * indeks i miniatury (/hist) tez w tmpfs,
+#   * pliki same znikaja po `lifetime` (patrz copyparty.conf), a wolumen ma twardy limit,
+#   * po restarcie kontenera lub Pi wymiana jest pusta - to zamierzone.
+#     Co ma przetrwac, zdejmij z Pi od razu albo wlacz opcjonalny wolumen `keep` (nizej).
+#
+# Slucha WYLACZNIE na adresie Tailscale Pi (nie na 0.0.0.0).
+#
+# Start (raz skopiuj konfiguracje i ustaw haslo):
+#   cp cfg/copyparty.conf.example cfg/copyparty.conf
+#   sed -i "s/CHANGE-ME/$(openssl rand -base64 18 | tr -d '/+=')/" cfg/copyparty.conf
+#   export TS_IP=$(tailscale ip -4)
+#   docker compose up -d
+# Panel: http://$TS_IP:3923   (uzytkownik `piotr`, haslo z cfg/copyparty.conf)
+# WebDAV: http://$TS_IP:3923/  (np. rclone / Finder / Eksplorator, te same dane logowania)
+
+services:
+  copyparty:
+    # `im` = copyparty + miniatury zdjec (Pillow). `ac` dorzuca ffmpeg - zbedne i ciezsze.
+    image: copyparty/im:latest
+    container_name: copyparty
+    user: "1000:1000"
+    restart: unless-stopped
+    ports:
+      - "${TS_IP:?ustaw TS_IP=$(tailscale ip -4)}:3923:3923/tcp"
+    volumes:
+      - ./cfg:/cfg:ro               # tylko do odczytu - serwer nie zapisuje nic na SD
+      # Opcjonalnie: trwaly wolumen na karcie SD (odkomentuj tez [/keep] w copyparty.conf):
+      # - ./data/keep:/w/keep
+    tmpfs:
+      # tmpfs liczy sie do mem_limit kontenera - suma ponizej musi sie w nim zmiescic.
+      - /w/drop:size=400m,uid=1000,gid=1000,mode=0750
+      - /hist:size=32m,uid=1000,gid=1000,mode=0750
+    environment:
+      PYTHONUNBUFFERED: "1"
+    mem_limit: 600m                 # 400m + 32m tmpfs + zapas na proces
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q 127.0.0.1:3923/?reset=/._"]
+      interval: 1m
+      timeout: 2s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:                      # logi na SD nie moga rosnac bez konca
+        max-size: "10m"
+        max-file: "3"

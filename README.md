@@ -223,6 +223,15 @@ again from that touch.
 SPI screen setup (display driver, touch calibration) is tracked as open work - not covered by
 `install.sh` yet.
 
+## File drop (copyparty, optional)
+
+`contrib/copyparty/` runs [copyparty](https://github.com/9001/copyparty) in Docker: move photos
+between phone and laptop over the tailnet - browser, resumable uploads and WebDAV, no cloud.
+Built for an SD card and 2 GB of RAM: the drop folder and the index are **tmpfs** (no SD writes),
+files expire after 48 h, the volume is capped at 320 MiB, and it listens on the Tailscale IP only,
+behind a password. After a reboot the drop is empty by design. See the header of
+`contrib/copyparty/docker-compose.yml` for the three setup commands.
+
 ## Architecture
 
 ```

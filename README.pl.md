@@ -220,6 +220,15 @@ liczy się czas od nowa.
 Konfiguracja ekranu SPI (sterownik wyświetlacza, kalibracja dotyku) jest otwartym zadaniem - nie
 jest jeszcze objęta przez `install.sh`.
 
+## Wymiana plików (copyparty, opcjonalnie)
+
+`contrib/copyparty/` uruchamia w Dockerze [copyparty](https://github.com/9001/copyparty):
+przerzucasz zdjęcia z telefonu na laptopa przez tailnet - przeglądarka, wznawiane wysyłanie
+i WebDAV, bez chmury. Zrobione pod kartę SD i 2 GB RAM-u: katalog wymiany i indeks to **tmpfs**
+(zero zapisów na SD), pliki znikają po 48 h, wolumen ma limit 320 MiB, a serwer słucha tylko na
+adresie Tailscale i wymaga hasła. Po restarcie Pi wymiana jest pusta - tak ma być. Trzy komendy
+startowe są w nagłówku `contrib/copyparty/docker-compose.yml`.
+
 ## Architektura
 
 ```

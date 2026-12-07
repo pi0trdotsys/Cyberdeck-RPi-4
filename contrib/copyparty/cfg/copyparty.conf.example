@@ -1,0 +1,38 @@
+# -*- mode: yaml -*-
+# Skopiuj do copyparty.conf (ten plik jest w .gitignore) i zmien haslo.
+# Skladnia: https://github.com/9001/copyparty  (sekcje [global], [accounts], [/wolumen])
+
+[global]
+  hist: /hist           # indeks i miniatury w tmpfs, nie na karcie SD
+  e2dsa                 # indeks plikow (wymagany przez lifetime i limity wolumenu)
+  no-robots, force-js   # nie dla wyszukiwarek
+  ansi
+  # df: 1               # (opcjonalnie) odrzucaj zapis, gdy wolne miejsce < 1 GB
+
+[accounts]
+  piotr: CHANGE-ME      # nazwa: haslo; skrypt z docker-compose.yml wstawi losowe
+
+# Katalog wymiany: RAM (tmpfs montowany w /w/drop), tylko dla zalogowanego.
+# Brak "rw: *" - nikt bez hasla nie czyta ani nie wysyla, nawet z tailnetu.
+[/]
+  /w/drop
+  accs:
+    rwmd: piotr         # odczyt, zapis, przenoszenie, kasowanie
+  flags:
+    e2ds
+    lifetime: 172800    # pliki znikaja po 48 h (w sekundach)
+    vmaxb: 320m         # wolumen nie przekroczy 320 MiB (tmpfs ma 400m: zapas na wysylki w toku)
+    vmaxn: 2k           # ...ani 2048 plikow
+    nodupe              # odrzucaj duplikaty (to samo zdjecie wyslane dwa razy)
+
+# Opcjonalnie: trwaly katalog na karcie SD. Odkomentuj razem z montowaniem
+# ./data/keep w docker-compose.yml. Ograniczone, zeby nie zapchac SD i nie zuzywac jej bez potrzeby.
+# [/keep]
+#   /w/keep
+#   accs:
+#     rwmd: piotr
+#   flags:
+#     e2ds
+#     df: 2g            # nie zejdz ponizej 2 GiB wolnego miejsca na karcie
+#     vmaxb: 3g
+#     lifetime: 1209600 # 14 dni
