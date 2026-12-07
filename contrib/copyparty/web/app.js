@@ -116,15 +116,28 @@
     if (msg) $("loginErr").textContent = msg;
   }
 
+  $("pwShow").addEventListener("change", (e) => { $("pw").type = e.target.checked ? "text" : "password"; });
   $("loginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const err = $("loginErr"); err.textContent = "";
-    const fd = new FormData(); fd.append("act", "login"); fd.append("cppwd", $("pw").value);
+    const pw = $("pw").value;
+    const fd = new FormData(); fd.append("act", "login"); fd.append("cppwd", pw);
     try {
       await fetch("/?login", { method: "POST", body: fd, credentials: "same-origin" });
-      $("pw").value = "";
       await refresh();
-      if (!loggedIn && !err.textContent) err.textContent = "Nieprawidłowe hasło.";
+      if (!loggedIn && !err.textContent) {
+        // Rozroznij zle haslo od logowania, ktorego przegladarka nie zapamietala (ciasteczka).
+        let good = false;
+        try {
+          const r = await fetch(API + "?ls", { headers: { PW: pw }, credentials: "omit", cache: "no-store" });
+          const d = r.ok ? await r.json() : null;
+          good = !!(d && d.perms && d.perms.includes("write"));
+        } catch (_) {}
+        err.textContent = good
+          ? "Hasło jest poprawne, ale przeglądarka nie zapisała logowania (ciasteczka zablokowane lub tryb prywatny?)."
+          : "Nieprawidłowe hasło.";
+      }
+      if (loggedIn) $("pw").value = "";
     } catch (_) { err.textContent = "Brak połączenia z serwerem."; }
   });
 

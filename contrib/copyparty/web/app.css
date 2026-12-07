@@ -100,3 +100,4 @@ input:focus,textarea:focus{outline:2px solid var(--a);outline-offset:1px}
 @media (min-width:700px){.orb{width:240px}}
 .sheet-actions .btn:last-child:nth-child(odd){grid-column:1/-1}
 .actions{gap:8px}.actions .btn{padding:10px 13px}
+.show{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:.9rem;justify-self:start}.show input{width:18px;height:18px}

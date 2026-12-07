@@ -52,7 +52,7 @@
     <div class="meter" id="meter" hidden><div><i id="meterBar"></i></div><span id="meterTxt"></span></div>
     <ul class="files" id="files"></ul>
     <p class="empty" id="empty" hidden>Pusto. Wyślij coś z jednego urządzenia,<br>a pojawi się na wszystkich pozostałych.</p>
-    <p class="foot">Pliki same znikają po <span id="ttl">48 h</span>. Dane zostają w pamięci RAM małego serwera - nic nie trafia do chmury.</p>
+    <p class="foot">Pliki same znikają po <span id="ttl">36 h</span>. Dane zostają w pamięci RAM małego serwera - nic nie trafia do chmury.</p>
   </section>
 </main>
 
@@ -62,7 +62,8 @@
     <h1>PiterDrop</h1>
     <p>Prywatna wymiana plików w Twoim Tailscale.</p>
     <form id="loginForm">
-      <input id="pw" type="password" autocomplete="current-password" placeholder="Hasło" required>
+      <input id="pw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Hasło" required>
+      <label class="show"><input type="checkbox" id="pwShow"> Pokaż hasło</label>
       <button class="btn primary" type="submit">Wejdź</button>
       <p class="err" id="loginErr" role="alert"></p>
     </form>

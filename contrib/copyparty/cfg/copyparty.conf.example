@@ -8,6 +8,8 @@
   no-robots, force-js   # nie dla wyszukiwarek
   ansi
   wram                  # zezwol na zapis do RAM-u (tmpfs) - to zamierzone, bez tego copyparty odbiera zapis
+  ban-403: no           # aplikacja pyta /drop/ takze przed zalogowaniem (403) - to nie atak; zlych hasel nadal pilnuje ban-pw
+  acao-re: ^https?://pa(\.[a-z0-9-]+\.ts\.net)?(:[0-9]+)?$   # wlasne adresy PiterDrop (http/https, krotkie i pelne) - serve podaje inny protokol niz Origin
   name: piterdrop    # nazwa serwera w przegladarce
   # df: 1               # (opcjonalnie) odrzucaj zapis, gdy wolne miejsce < 1 GB
 
@@ -25,15 +27,16 @@
 
 # Katalog wymiany: RAM (tmpfs montowany w /w/drop), tylko dla zalogowanego.
 # Brak "rw: *" - nikt bez hasla nie czyta ani nie wysyla, nawet z tailnetu.
-# To tez adres WebDAV: http://piterdrop:3923/drop/
+# To tez adres WebDAV: http://pa/drop/
 [/drop]
   /w/drop
   accs:
     rwmd: piotr         # odczyt, zapis, przenoszenie, kasowanie
   flags:
     e2ds
-    lifetime: 172800    # pliki znikaja po 48 h (w sekundach)
-    vmaxb: 320m         # wolumen nie przekroczy 320 MiB (tmpfs ma 400m: zapas na wysylki w toku)
+    wram                # zapis do RAM-u (tmpfs) dozwolony - bez tego copyparty odbiera zapis temu wolumenowi
+    lifetime: 129600    # pliki znikaja po 36 h (w sekundach)
+    vmaxb: 640m         # wolumen nie przekroczy 640 MiB (tmpfs ma 768m: zapas na wysylki w toku)
     vmaxn: 2k           # ...ani 2048 plikow
 
 # Opcjonalnie: trwaly katalog na karcie SD. Odkomentuj razem z montowaniem
