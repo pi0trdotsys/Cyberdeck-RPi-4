@@ -44,7 +44,7 @@ Co jest zrobione:
 Co **nie** jest jeszcze zrobione:
 - Przepisany `dashboard.py` nie został jeszcze zweryfikowany wizualnie end-to-end na faktycznym
   urządzeniu (ekran/font/overlay zweryfikowane niezależnie od finalnego renderu dashboardu)
-- Brak zrzutów ekranu
+- Zdjęcia z prawdziwego urządzenia (zrzuty poniżej są renderowane z kodu na danych demo)
 
 > **Jeśli adaptujesz inny generyczny panel 3.5" SPI przez `goodtft/LCD-show`:** nie uruchamiaj
 > skryptu instalacyjnego wprost na Bookwormie/Trixie. Podmienia on cały `config.txt` swoim
@@ -59,6 +59,14 @@ Traktuj poniższą treść jako plan, nie gotową konfigurację, dopóki powyżs
 `Cyberdeck-RPi-4` zamienia Raspberry Pi 4 w dedykowaną, stale włączoną konsolę terminalową -
 żywy dashboard systemowy, który bootuje prosto w pełnoekranowy `tty1` na małym ekranie SPI, bez
 ekranu logowania, bez żadnej warstwy graficznej.
+
+## Zrzuty ekranu
+
+Trzy strony dashboardu w budżecie 60x20 ekranu SPI (renderowane z kodu na danych demo; `docs/screenshots/make_screenshots.py`).
+
+| SYSTEM | DOCKER | NET |
+|---|---|---|
+| ![SYSTEM](docs/screenshots/dashboard-system.png) | ![DOCKER](docs/screenshots/dashboard-docker.png) | ![NET](docs/screenshots/dashboard-net.png) |
 
 ## Funkcje
 
