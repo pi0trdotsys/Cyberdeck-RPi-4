@@ -15,13 +15,13 @@ temp = [65, 80]
 
 [mesh]
 discover = true           # wezly z `tailscale status --json`
-names = []                # np. ["pc", "yoga11e"] - tylko te, w tej kolejnosci
+names = []                # np. ["server", "yoga11e"] - tylko te, w tej kolejnosci
 max_nodes = 3             # ekran 60x20 miesci 3 wiersze
 hide_offline_days = 14    # nieobecne dluzej wezly znikaja z listy
 
 # Fallback, gdy `tailscale` nie odpowiada (adresy 100.x z `tailscale status`).
 [[mesh.static]]
-name = "pc"
+name = "server"
 address = "100.99.31.61"
 
 [[mesh.static]]

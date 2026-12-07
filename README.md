@@ -44,7 +44,7 @@ What's done:
 What's **not** done yet:
 - The rewritten `dashboard.py` hasn't been visually verified end-to-end on the actual device yet
   (screen/font/overlay were verified independently of the final dashboard render)
-- No screenshots yet
+- Real-device photos (the screenshots below are rendered from the live code with demo data)
 
 > **If you're adapting a different generic 3.5" SPI panel via `goodtft/LCD-show`:** don't run the
 > install script as-is on Bookworm/Trixie. It replaces the entire `config.txt` with its own
@@ -60,6 +60,14 @@ Track progress before relying on anything below as a finished setup.
 `Cyberdeck-RPi-4` turns a Raspberry Pi 4 into a dedicated, always-on terminal console - a live
 system dashboard that boots directly into a full-screen `tty1` on a small SPI display, no login
 prompt, no graphical stack.
+
+## Screenshots
+
+The three dashboard pages at the SPI screen's 60x20 budget (rendered from the live code on demo data; `docs/screenshots/make_screenshots.py`).
+
+| SYSTEM | DOCKER | NET |
+|---|---|---|
+| ![SYSTEM](docs/screenshots/dashboard-system.png) | ![DOCKER](docs/screenshots/dashboard-docker.png) | ![NET](docs/screenshots/dashboard-net.png) |
 
 ## Features
 
@@ -136,10 +144,10 @@ skips the Pi itself, shows online nodes first, hides nodes that have been gone f
 ping plus the connection type - `direct`, or `relay <region>` when traffic goes through DERP.
 Offline nodes aren't pinged (Tailscale already knows) and show how long ago they were last seen.
 
-- `names = ["pc", "yoga11e"]` pins the list to those nodes, in that order.
+- `names = ["server", "yoga11e"]` pins the list to those nodes, in that order.
 - If `tailscale` doesn't answer, the page falls back to the `[[mesh.static]]` entries and marks the
   title `static`; hosts are then pinged by their `100.x.y.z` address, so MagicDNS isn't needed.
-- The default static entries are `pc` `100.99.31.61` (ThinkCentre M715q, formerly `server`),
+- The default static entries are `server` `100.99.31.61` (ThinkCentre M715q),
   `orangepipc2` `100.105.75.9` and `yoga11e` `100.115.56.43`.
 
 ## Hardware alerts
@@ -223,6 +231,11 @@ again from that touch.
 SPI screen setup (display driver, touch calibration) is tracked as open work - not covered by
 `install.sh` yet.
 
+## PiterDrop - file drop
+
+The AirDrop-style file drop for the tailnet (copyparty, PWA, resumable uploads) now lives in its own
+repository: **PiterDrop** (`pi0trdotsys/PiterDrop`).
+
 ## Architecture
 
 ```
@@ -234,7 +247,7 @@ SPI screen setup (display driver, touch calibration) is tracked as open work - n
              |
       Tailscale mesh
      /       |        \
- pc   orangepipc2  yoga11e
+ server   orangepipc2  yoga11e
 (ThinkCentre)
 ```
 

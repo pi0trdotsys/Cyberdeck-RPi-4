@@ -44,7 +44,7 @@ Co jest zrobione:
 Co **nie** jest jeszcze zrobione:
 - Przepisany `dashboard.py` nie został jeszcze zweryfikowany wizualnie end-to-end na faktycznym
   urządzeniu (ekran/font/overlay zweryfikowane niezależnie od finalnego renderu dashboardu)
-- Brak zrzutów ekranu
+- Zdjęcia z prawdziwego urządzenia (zrzuty poniżej są renderowane z kodu na danych demo)
 
 > **Jeśli adaptujesz inny generyczny panel 3.5" SPI przez `goodtft/LCD-show`:** nie uruchamiaj
 > skryptu instalacyjnego wprost na Bookwormie/Trixie. Podmienia on cały `config.txt` swoim
@@ -59,6 +59,14 @@ Traktuj poniższą treść jako plan, nie gotową konfigurację, dopóki powyżs
 `Cyberdeck-RPi-4` zamienia Raspberry Pi 4 w dedykowaną, stale włączoną konsolę terminalową -
 żywy dashboard systemowy, który bootuje prosto w pełnoekranowy `tty1` na małym ekranie SPI, bez
 ekranu logowania, bez żadnej warstwy graficznej.
+
+## Zrzuty ekranu
+
+Trzy strony dashboardu w budżecie 60x20 ekranu SPI (renderowane z kodu na danych demo; `docs/screenshots/make_screenshots.py`).
+
+| SYSTEM | DOCKER | NET |
+|---|---|---|
+| ![SYSTEM](docs/screenshots/dashboard-system.png) | ![DOCKER](docs/screenshots/dashboard-docker.png) | ![NET](docs/screenshots/dashboard-net.png) |
 
 ## Funkcje
 
@@ -134,10 +142,10 @@ najpierw węzły online, ukrywa te nieobecne dłużej niż `hide_offline_days` (
 albo `relay <region>`, gdy ruch idzie przez DERP. Węzłów offline nie pingujemy (Tailscale już wie),
 a pokazujemy, jak dawno były widziane.
 
-- `names = ["pc", "yoga11e"]` zawęża listę do tych węzłów, w tej kolejności.
+- `names = ["server", "yoga11e"]` zawęża listę do tych węzłów, w tej kolejności.
 - Gdy `tailscale` nie odpowiada, strona wraca do wpisów `[[mesh.static]]` i oznacza tytuł `static`;
   hosty są wtedy pingowane po adresie `100.x.y.z`, więc MagicDNS nie jest potrzebny.
-- Domyślne wpisy statyczne: `pc` `100.99.31.61` (ThinkCentre M715q, dawniej `server`),
+- Domyślne wpisy statyczne: `server` `100.99.31.61` (ThinkCentre M715q),
   `orangepipc2` `100.105.75.9` i `yoga11e` `100.115.56.43`.
 
 ## Alarmy sprzętowe
@@ -220,6 +228,11 @@ liczy się czas od nowa.
 Konfiguracja ekranu SPI (sterownik wyświetlacza, kalibracja dotyku) jest otwartym zadaniem - nie
 jest jeszcze objęta przez `install.sh`.
 
+## PiterDrop - wymiana plików
+
+Wymiana plików w stylu AirDrop po tailnecie (copyparty, PWA, wznawiane wysyłanie) mieszka teraz
+w osobnym repozytorium: **PiterDrop** (`pi0trdotsys/PiterDrop`).
+
 ## Architektura
 
 ```
@@ -231,7 +244,7 @@ jest jeszcze objęta przez `install.sh`.
              |
        sieć Tailscale
      /       |        \
- pc   orangepipc2  yoga11e
+ server   orangepipc2  yoga11e
 (ThinkCentre)
 ```
 
