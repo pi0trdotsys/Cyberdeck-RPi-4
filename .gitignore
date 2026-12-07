@@ -1,5 +1,3 @@
 __pycache__/
 *.pyc
 .DS_Store
-contrib/copyparty/cfg/copyparty.conf
-contrib/copyparty/data/

@@ -223,24 +223,10 @@ again from that touch.
 SPI screen setup (display driver, touch calibration) is tracked as open work - not covered by
 `install.sh` yet.
 
-## PiterDrop - file drop (copyparty, optional)
+## PiterDrop - file drop
 
-`contrib/copyparty/` runs [copyparty](https://github.com/9001/copyparty) in Docker behind an
-AirDrop-style mobile web app, **PiterDrop**: send photos and files between phone and laptop over
-the tailnet, no cloud. It appears in your tailnet as its own node, `pa`
-(`http://pa`), never on the internet.
-
-- **Phone first:** big send button, photos / camera / note shortcuts, live inbox (new files from
-  other devices show up in seconds), thumbnails, download / share / copy / delete, zip of everything.
-- **Resumable:** files go up in 4 MiB chunks; after a dropped connection the upload continues from
-  what the server already has.
-- **PWA:** with HTTPS (`docker-compose.https.yml`, needs *Enable HTTPS* in the Tailscale DNS page)
-  it installs to the home screen and appears in the Android share sheet ("Share" -> PiterDrop).
-- **Gentle on the SD card and RAM:** the drop folder and index are **tmpfs** (no SD writes), files
-  expire after 36 h, the volume is capped at 640 MiB, login is required. After a reboot the drop is
-  empty by design. The raw copyparty UI and WebDAV stay at `http://pa/drop/`.
-
-Setup steps are in the header of `contrib/copyparty/docker-compose.yml`.
+The AirDrop-style file drop for the tailnet (copyparty, PWA, resumable uploads) now lives in its own
+repository: **PiterDrop** (`pi0trdotsys/PiterDrop`).
 
 ## Architecture
 
