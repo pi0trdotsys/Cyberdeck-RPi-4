@@ -261,6 +261,23 @@ def test_page_tabs_marks_only_active_page():
         assert name in tabs.plain
 
 
+def test_page_tabs_marks_manual_mode():
+    tabs = dash.page_tabs(0, manual=True)
+    assert "♦" in tabs.plain
+    assert "█" not in tabs.plain
+
+
+def test_glitch_text_replaces_glyphs_but_not_spaces():
+    result = dash.glitch_text("A B C")
+    assert len(result) == 5
+    assert result[1] == " " and result[3] == " "
+
+
+def test_header_text_glitch_keeps_width():
+    header = dash.header_text("rpi", "SYSTEM", "Mo 07.12 14:05", glitch=True)
+    assert len(header.plain) == dash.CONTENT_WIDTH
+
+
 def test_alert_row_is_rule_without_alerts():
     assert isinstance(dash.alert_row([]), Rule)
 

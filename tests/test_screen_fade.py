@@ -113,6 +113,57 @@ def test_touch_during_fade_is_ignored():
     assert not fader.is_on()
 
 
+# ── dotyk jako nawigacja ───────────────────────────────────────────────────
+@pytest.mark.parametrize(
+    "fraction, zone",
+    [(0.0, "left"), (0.33, "left"), (0.5, "center"), (0.67, "right"), (1.0, "right")],
+)
+def test_zone_for_thirds(fraction, zone):
+    assert sf.ScreenFader.zone_for(fraction) == zone
+
+
+@pytest.mark.parametrize(
+    "x, zone", [(0, "left"), (30, "left"), (50, "center"), (70, "right"), (100, "right")]
+)
+def test_navigation_queues_tap_zones(x, zone):
+    fader, _ = make_fader(navigation=True)
+    fader._abs_ranges = {sf.ABS_X: (0, 100), sf.ABS_Y: (0, 100)}
+    fader._last_x = x
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 1))
+    assert [tap.zone for tap in fader.poll_taps()] == [zone]
+    assert fader.is_on()            # nawigacja nie gasi ekranu
+
+
+def test_navigation_first_touch_after_off_wakes_without_tap():
+    fader, clock = make_fader(navigation=True)
+    fader.handle_touch()            # wygaszenie
+    assert not fader.is_on()
+    clock.now += 0.5
+    fader._last_x = 90
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 1))
+    assert fader.is_on()            # tylko wybudzil
+    assert fader.poll_taps() == []
+
+
+def test_navigation_debounces_double_events():
+    fader, _ = make_fader(navigation=True)
+    fader._abs_ranges = {sf.ABS_X: (0, 100), sf.ABS_Y: (0, 100)}
+    fader._last_x = 90
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 1))
+    fader._handle_event((sf.EV_ABS, sf.ABS_MT_TRACKING_ID, 1))  # ten sam dotyk
+    assert len(fader.poll_taps()) == 1
+
+
+def test_navigation_can_use_y_axis_and_invert(monkeypatch):
+    monkeypatch.setenv("SCREEN_FADE_TAP_AXIS", "y")
+    monkeypatch.setenv("SCREEN_FADE_TAP_INVERT", "1")
+    fader, _ = make_fader(navigation=True)
+    fader._abs_ranges = {sf.ABS_X: (0, 100), sf.ABS_Y: (0, 100)}
+    fader._last_y = 10             # 0.1 -> invert -> 0.9 -> prawa strefa
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 1))
+    assert fader.poll_taps()[0].zone == "right"
+
+
 # ── sprzet: podswietlenie i blank framebuffera ─────────────────────────────
 def make_backlight(tmp_path, max_brightness=100, brightness=100):
     directory = tmp_path / "backlight"

@@ -13,6 +13,7 @@ Wymaga: python3-rich, python3-psutil
 
 import math
 import os
+import random
 import re
 import subprocess
 import time
@@ -42,6 +43,7 @@ MESH_NODES = (
 )
 
 PAGE_SECONDS = 6     # co ile sekund zmienia sie strona
+AUTO_ROTATE_PAUSE = 60  # po recznym tapnieciu auto-rotate pauzuje tyle sekund
 TICK_SECONDS = 2     # co ile sekund odswiezaja sie dane
 
 # Budzet ekranu 60x20: 2 wiersze na ramke + 1 header + 1 linia = 16 na tresc.
@@ -68,6 +70,7 @@ DIM = "dim green"
 # wykres znika i wyglada jak zepsuty zamiast jak plaska linia bazowa.
 HIST_CHARS = "░▒▓█"
 HIST_LEN = 52        # probki historii sieci (2 s * 52 = 104 s okna, pelna szerokosc)
+GLITCH_CHARS = "█▓▒░▄▀"  # CP437 - jednoklatkowy glitch naglowka przy zmianie strony
 
 # Progi per metryka (low, high). RPi throttluje przy ~80C, a microSD zapycha
 # sie szybciej niz RAM - jeden wspolny prog 40/75 mylil ostrzezenia.
@@ -310,17 +313,21 @@ def docker_status(status):
 
 
 _last_net = psutil.net_io_counters()
+_last_net_time = time.monotonic()
 _net_down_hist = deque([0] * HIST_LEN, maxlen=HIST_LEN)
 _net_up_hist = deque([0] * HIST_LEN, maxlen=HIST_LEN)
 _net_rates = {"down": 0.0, "up": 0.0}
 
 
 def sample_net():
-    global _last_net
+    global _last_net, _last_net_time
     net_now = psutil.net_io_counters()
-    down = max(net_now.bytes_recv - _last_net.bytes_recv, 0) / TICK_SECONDS
-    up = max(net_now.bytes_sent - _last_net.bytes_sent, 0) / TICK_SECONDS
+    now = time.monotonic()
+    elapsed = max(now - _last_net_time, 0.001)  # realny interwal, nie TICK_SECONDS
+    down = max(net_now.bytes_recv - _last_net.bytes_recv, 0) / elapsed
+    up = max(net_now.bytes_sent - _last_net.bytes_sent, 0) / elapsed
     _last_net = net_now
+    _last_net_time = now
     _net_down_hist.append(down)
     _net_up_hist.append(up)
     _net_rates["down"], _net_rates["up"] = down, up
@@ -486,27 +493,42 @@ def alert_row(alerts):
     return Text(" !! " + "  ".join(alerts) + " !!", style="black on red")
 
 
-def page_tabs(page_idx):
-    """Zakladki w subtitle panelu: nazwa strony + znacznik aktywnej."""
+def page_tabs(page_idx, manual=False):
+    """Zakladki w subtitle panelu: nazwa strony + znacznik aktywnej.
+
+    █ = auto-rotate, ♦ = tryb manualny (auto wstrzymane po tapnieciu).
+    """
     tabs = Text()
     for i, (name, _) in enumerate(PAGES):
         active = i == page_idx
         style = GREEN if active else DIM
+        marker = "♦" if active and manual else "█" if active else "░"
         tabs.append(f"{name[:3]} ", style=style)
-        tabs.append("█" if active else "░", style=style)
+        tabs.append(marker, style=style)
         if i < len(PAGES) - 1:
             tabs.append("  ", style=DIM)
     return tabs
 
 
-def header_text(hostname, name, now, width=CONTENT_WIDTH, flash=False):
+def glitch_text(s):
+    """Losowo podmienia czesc znakow na bloki - jedna klatka przejscia."""
+    return "".join(
+        random.choice(GLITCH_CHARS) if ch != " " and random.random() < 0.5 else ch
+        for ch in s
+    )
+
+
+def header_text(hostname, name, now, width=CONTENT_WIDTH, glitch=False):
     """Pasek naglowka w reverse-video - zawsze dokladnie `width` znakow."""
     right = f"{now} "
     left = f" {hostname}  » {name}"
     left = left[:max(width - len(right), 0)]
     line = left + " " * max(width - len(left) - len(right), 0) + right
-    style = "reverse bold green" if flash else "reverse green"
-    return Text(line[:width], style=style)
+    line = line[:width]
+    if glitch:
+        line = glitch_text(line)
+    style = "reverse bold green" if glitch else "reverse green"
+    return Text(line, style=style)
 
 
 def crt_off_frames(width=CONTENT_WIDTH, height=20, delay=0.08):
@@ -529,13 +551,13 @@ def crt_off_frames(width=CONTENT_WIDTH, height=20, delay=0.08):
     ]
 
 
-def build_frame(page_idx, flash=False):
+def build_frame(page_idx, glitch=False, manual=False):
     name, builder = PAGES[page_idx]
     hostname = os.uname().nodename
     now_dt = datetime.now()
     now = f"{WEEKDAYS[now_dt.weekday()]} {now_dt.strftime('%d.%m %H:%M')}"
 
-    body = [header_text(hostname, name, now, flash=flash),
+    body = [header_text(hostname, name, now, glitch=glitch),
             Rule(style=DIM_GREEN)] + builder()
 
     return Panel(
@@ -544,7 +566,7 @@ def build_frame(page_idx, flash=False):
         border_style=GREEN,
         title="QTECHCORE // RPI4",
         title_align="center",
-        subtitle=page_tabs(page_idx),
+        subtitle=page_tabs(page_idx, manual=manual),
         subtitle_align="center",
         padding=(0, 1),
     )
@@ -554,16 +576,41 @@ def main():
     # color_system="standard" - konsola fbcon renderuje na realnym Linux VT,
     # ktory ma tylko 16 kolorow ANSI, nie 256/truecolor jak terminal pod SSH.
     console = Console(color_system="standard")
-    started = time.time()
 
-    # Dotyk gasi/wybudza ekran; bez panelu dotykowego (albo na Windowsie)
-    # fader.start() zwraca False i dashboard dziala dokladnie jak dotad.
-    fader = screen_fade.ScreenFader() if screen_fade else None
+    # Dotyk: lewa/prawa strefa ekranu przelacza strony, srodek gasi/wybudza.
+    # Bez panelu dotykowego (albo na Windowsie) fader.start() zwraca False
+    # i dashboard dziala dokladnie jak dotad.
+    fader = screen_fade.ScreenFader(navigation=True) if screen_fade else None
     if fader and not fader.start():
         fader = None
 
     page_idx = 0
     screen_was_on = True
+    manual_until = 0.0
+    next_page_at = time.time() + PAGE_SECONDS
+
+    def switch(live, idx, manual):
+        """Zmiana strony z jednoklatkowym glitchem naglowka."""
+        live.update(build_frame(idx, glitch=True, manual=manual))
+        time.sleep(0.12)
+        live.update(build_frame(idx, manual=manual))
+
+    def handle_taps(live, taps):
+        nonlocal page_idx, manual_until, next_page_at
+        for tap in taps:
+            if tap.zone == "left":
+                page_idx = (page_idx - 1) % len(PAGES)
+                switch(live, page_idx, manual=True)
+            elif tap.zone == "right":
+                page_idx = (page_idx + 1) % len(PAGES)
+                switch(live, page_idx, manual=True)
+            else:
+                fader.handle_touch()      # srodek: wygaszenie/wybudzenie
+                continue
+            # Reczny wybor strony wstrzymuje auto-rotate.
+            manual_until = time.time() + AUTO_ROTATE_PAUSE
+            next_page_at = manual_until
+
     try:
         with Live(build_frame(0), console=console, refresh_per_second=1, screen=True) as live:
             while True:
@@ -582,16 +629,28 @@ def main():
                 if fader and not screen_was_on:
                     # Pierwszy render po wybudzeniu - bez czekania na tick.
                     screen_was_on = True
-                    live.update(build_frame(page_idx))
-                time.sleep(TICK_SECONDS)
+                    next_page_at = time.time() + PAGE_SECONDS
+                    live.update(build_frame(page_idx, manual=time.time() < manual_until))
+
+                # Sen w krotkich plastrach: dotyk ma reagowac od razu, a nie
+                # dopiero po pelnym TICK_SECONDS.
+                deadline = time.time() + TICK_SECONDS
+                while time.time() < deadline:
+                    time.sleep(min(0.1, max(deadline - time.time(), 0.0)))
+                    taps = fader.poll_taps() if fader else []
+                    if taps:
+                        handle_taps(live, taps)
+                    if time.time() >= next_page_at and time.time() >= manual_until:
+                        break           # obrot strony bez zwloki
+
+                now = time.time()
+                if now >= next_page_at and now >= manual_until:
+                    page_idx = (page_idx + 1) % len(PAGES)
+                    next_page_at = now + PAGE_SECONDS
+                    switch(live, page_idx, manual=False)
+
                 sample_net()
-                new_idx = int((time.time() - started) / PAGE_SECONDS) % len(PAGES)
-                if new_idx != page_idx:
-                    # Krotki inverse-flash naglowka jako animacja przejscia.
-                    live.update(build_frame(new_idx, flash=True))
-                    time.sleep(0.15)
-                    page_idx = new_idx
-                live.update(build_frame(page_idx))
+                live.update(build_frame(page_idx, manual=now < manual_until))
     finally:
         if fader:
             fader.stop()
