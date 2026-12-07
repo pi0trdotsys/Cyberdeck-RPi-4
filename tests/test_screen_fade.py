@@ -1,6 +1,7 @@
 """Testy screen_fade.py - bez Raspberry Pi i bez prawdziwego evdev."""
 
 import os
+import re
 import threading
 import time
 
@@ -320,3 +321,154 @@ def test_run_loop_handles_events_from_pipe(monkeypatch):
         os.close(write_fd)
         thread.join(1)
         os.close(read_fd)
+
+
+# ── plynne wybudzenie paleta (ekran bez backlightu) ─────────────────────────
+def green_levels(path):
+    """Wartosc zielonego dla koloru nr 2 w kazdym zapisie palety, po kolei."""
+    data = path.read_bytes().decode()
+    return [int(m, 16) for m in re.findall(r"\x1b\]P2[0-9a-f]{2}([0-9a-f]{2})[0-9a-f]{2}", data)]
+
+
+def test_palette_helpers():
+    full = sf.scale_palette(sf.DEFAULT_PALETTE, 1.0)
+    assert full == [tuple(c) for c in sf.DEFAULT_PALETTE]
+    assert all(rgb == (0, 0, 0) for rgb in sf.scale_palette(sf.DEFAULT_PALETTE, 0.0))
+    assert sf.scale_palette([(0, 255, 0)], 9.0) == [(0, 255, 0)]      # clamp
+    seq = sf.palette_sequence([(0, 0, 0)] * 15 + [(255, 170, 1)])
+    assert seq.count("\033]P") == 16 and seq.endswith("\033]PFffaa01")
+
+
+def test_wake_without_backlight_fades_palette_in(tmp_path):
+    tty = tmp_path / "tty1"
+    tty.write_bytes(b"")
+    fader, clock = make_fader(tty_path=str(tty), palette_steps=4)
+
+    fader.handle_touch()                      # gaszenie: pelna paleta (CRT widoczny)
+    assert green_levels(tty) == [0xAA]
+
+    clock.now += 2.0
+    fader.handle_touch()                      # wybudzenie: czern, potem rampa w gore
+    fader._palette_thread.join(2)
+    levels = green_levels(tty)
+    assert levels[1] == 0                     # najpierw czern
+    ramp = levels[2:]
+    assert len(ramp) == 4 and ramp == sorted(ramp) and ramp[-1] == 0xAA
+    assert len(set(ramp)) == 4                # naprawde stopniowo, nie skok
+
+    fader.stop()
+    assert green_levels(tty)[-1] == 0xAA      # stop zawsze oddaje pelna paleta
+
+
+def test_palette_not_used_when_backlight_present(tmp_path):
+    brightness, blank = make_backlight(tmp_path)
+    tty = tmp_path / "tty1"
+    tty.write_bytes(b"")
+    fader, clock = make_fader(backlight_path=str(brightness), fb_blank_path=str(blank),
+                              tty_path=str(tty))
+    fader._resolve_hardware()
+    fader.handle_touch()
+    clock.now += 2.0
+    fader.handle_touch()
+    assert fader._palette_thread is None
+    assert tty.read_bytes() == b""            # backlight robi rampe, paleta nietknieta
+
+
+def test_touch_off_cancels_running_fade_in(tmp_path):
+    tty = tmp_path / "tty1"
+    tty.write_bytes(b"")
+    gate = threading.Event()
+    fader, clock = make_fader(tty_path=str(tty), palette_steps=4)
+
+    def sleep(seconds):                       # blokuje tylko watek fade-in
+        if threading.current_thread().name == "palette-fade-in":
+            gate.wait(2)
+        else:
+            clock.now += seconds
+    fader.sleep = sleep
+
+    fader.handle_touch()                      # off
+    clock.now += 2.0
+    fader.handle_touch()                      # on -> watek fade-in utknal na sleep
+    clock.now += 2.0
+    fader.handle_touch()                      # off w trakcie fade-in
+    before = green_levels(tty)                # stan po anulowaniu, przed zwolnieniem watku
+    gate.set()
+    fader._palette_thread.join(2)
+    levels = green_levels(tty)
+    assert levels == before                   # zanulowany watek nie zapisal juz niczego
+    assert levels[-1] == 0xAA                 # anulowany fade-in nie zostawil przyciemnienia
+    assert levels.count(0) == 1               # czern tylko raz (wybudzenie), zadnej rampy po anulowaniu
+    fader.stop()
+
+
+def test_unwritable_tty_disables_palette_fade(tmp_path):
+    fader, clock = make_fader(tty_path=str(tmp_path / "missing" / "tty1"))
+    fader.handle_touch()
+    clock.now += 2.0
+    fader.handle_touch()                      # nie wywala sie, ekran dziala dalej
+    assert fader.is_on() and fader.tty_path is None
+    fader.stop()
+
+
+# ── auto-wygaszanie po bezczynnosci i noca ───────────────────────────────────
+def test_parse_hhmm_and_window():
+    assert sf.parse_hhmm("23:30") == 23 * 60 + 30
+    assert sf.parse_hhmm("") is None and sf.parse_hhmm("25:00") is None
+    assert sf.parse_hhmm("ab") is None
+    night = (sf.parse_hhmm("23:00"), sf.parse_hhmm("07:00"))
+    assert sf.in_window(23 * 60 + 30, *night) and sf.in_window(60, *night)
+    assert not sf.in_window(12 * 60, *night)
+    assert sf.in_window(12 * 60, 9 * 60, 17 * 60) and not sf.in_window(18 * 60, 9 * 60, 17 * 60)
+    assert not sf.in_window(5, None, None) and not sf.in_window(5, 60, 60)
+
+
+def _at(h, m=0):
+    from datetime import datetime
+    return datetime(2026, 12, 7, h, m)
+
+
+def test_auto_off_disabled_by_default():
+    fader, clock = make_fader()
+    clock.now += 10_000
+    assert fader.auto_off(_at(12)) is False and fader.is_on()
+
+
+def test_auto_off_after_idle_and_touch_resets_timer():
+    fader, clock = make_fader(idle_off_seconds=60, navigation=True)
+    clock.now += 59
+    assert fader.auto_off(_at(12)) is False
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 1))             # dotyk = aktywnosc
+    clock.now += 59
+    assert fader.auto_off(_at(12)) is False
+    clock.now += 2
+    assert fader.auto_off(_at(12)) is True and not fader.is_on()
+    assert fader.auto_off(_at(12)) is False                      # juz zgaszony
+
+
+def test_auto_off_faster_at_night_only_inside_window():
+    fader, clock = make_fader(night_start="23:00", night_end="07:00", night_idle_seconds=30)
+    clock.now += 31
+    assert fader.auto_off(_at(12)) is False                      # w dzien nic (idle_off = 0)
+    assert fader.auto_off(_at(2)) is True and not fader.is_on()
+
+
+def test_night_limit_wins_over_longer_idle_limit():
+    fader, _ = make_fader(idle_off_seconds=600, night_start="22:00", night_end="06:00",
+                          night_idle_seconds=30)
+    assert fader.idle_limit(12 * 60) == 600
+    assert fader.idle_limit(23 * 60) == 30
+
+
+def test_auto_off_ignored_while_fading_and_wakes_by_touch():
+    fader, clock = make_fader(idle_off_seconds=10)
+    clock.now += 20
+    fader._fading = True
+    assert fader.auto_off(_at(12)) is False
+    fader._fading = False
+    assert fader.auto_off(_at(12)) is True
+    clock.now += 5
+    fader.handle_touch()                                          # dotyk budzi ekran zgaszony automatem
+    assert fader.is_on()
+    clock.now += 5
+    assert fader.auto_off(_at(12)) is False                       # timer liczy sie od dotyku

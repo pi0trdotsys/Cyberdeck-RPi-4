@@ -7,6 +7,11 @@ kolejne dotkniecie go wybudza. Pierwsze dotkniecie wygaszonego ekranu TYLKO
 wybudza - nie gasi go z powrotem (cooldown po wybudzeniu + ignorowanie
 dotkniec w trakcie animacji).
 
+Bez backlightu (typowy ekran SPI) wybudzenie jest plynne dzieki palecie
+konsoli VT: palete ustawiamy na czern, dashboard rysuje pierwsza klatke, a potem
+kolory narastaja do oryginalu (sekwencja OSC P zapisana prosto do /dev/tty1,
+wiec tmux nie przeszkadza). Gaszenie zostaje w gestii animacji CRT dashboardu.
+
 Modul jest defensywny: na Windowsie (dev) nie ma evdev ani O_NOCTTY, wiec
 fader po prostu nic nie robi zamiast wywalac dashboard.
 """
@@ -42,8 +47,51 @@ IS_WINDOWS = os.name == "nt"
 # ktory czesto jest root-only, podczas gdy /dev/fbN nalezy do grupy video.
 FBIOBLANK = 0x40044611
 
+# Plynne wybudzenie bez backlightu: paleta 16 kolorow konsoli VT.
+GIO_CMAP = 0x4B70            # ioctl: odczyt palety VT (16 x R,G,B)
+PALETTE_GAMMA = 2.0          # skalowanie liniowe w wartosciach wyglada jak "skok"
+DEFAULT_PALETTE = (
+    (0x00, 0x00, 0x00), (0xAA, 0x00, 0x00), (0x00, 0xAA, 0x00), (0xAA, 0x55, 0x00),
+    (0x00, 0x00, 0xAA), (0xAA, 0x00, 0xAA), (0x00, 0xAA, 0xAA), (0xAA, 0xAA, 0xAA),
+    (0x55, 0x55, 0x55), (0xFF, 0x55, 0x55), (0x55, 0xFF, 0x55), (0xFF, 0xFF, 0x55),
+    (0x55, 0x55, 0xFF), (0xFF, 0x55, 0xFF), (0x55, 0xFF, 0xFF), (0xFF, 0xFF, 0xFF),
+)
+
 EVIOCGNAME_LEN = 256
 EVIOCGNAME = (2 << 30) | (EVIOCGNAME_LEN << 16) | (ord("E") << 8) | 0x06
+
+
+def parse_hhmm(text):
+    """'23:30' -> minuty od polnocy; None dla pustego/blednego napisu."""
+    try:
+        hours, minutes = str(text).strip().split(":")
+        hours, minutes = int(hours), int(minutes)
+    except ValueError:
+        return None
+    if not (0 <= hours < 24 and 0 <= minutes < 60):
+        return None
+    return hours * 60 + minutes
+
+
+def in_window(minute, start, end):
+    """Czy minuta doby lezy w oknie [start, end); okno moze przechodzic przez polnoc."""
+    if start is None or end is None or start == end:
+        return False
+    if start < end:
+        return start <= minute < end
+    return minute >= start or minute < end
+
+
+def scale_palette(base, fraction):
+    """Skaluje palete do jasnosci `fraction` (0.0 = czern, 1.0 = oryginal)."""
+    factor = min(max(fraction, 0.0), 1.0) ** PALETTE_GAMMA
+    return [tuple(int(round(c * factor)) for c in rgb) for rgb in base]
+
+
+def palette_sequence(colors):
+    """Sekwencja OSC P ustawiajaca wszystkie 16 kolorow palety VT naraz."""
+    return "".join(f"\033]P{i:X}{r:02x}{g:02x}{b:02x}"
+                   for i, (r, g, b) in enumerate(colors))
 
 
 def _open_touch_device(path):
@@ -131,8 +179,24 @@ class ScreenFader:
     def __init__(self, touch_device=None, backlight_path=None, fb_blank_path=None,
                  fb_device=None, navigation=False, fade_steps=8, fade_interval=0.05,
                  touch_debounce=0.3, wake_cooldown=0.6, swipe_threshold=0.15,
-                 hold_seconds=0.6, clock=time.monotonic, sleep=time.sleep):
+                 hold_seconds=0.6, idle_off_seconds=0, night_start="",
+                 night_end="", night_idle_seconds=30,
+                 tty_path=None, palette_steps=12,
+                 palette_interval=0.05, wake_delay=0.15,
+                 clock=time.monotonic, sleep=time.sleep):
         self.touch_device = touch_device
+        # Auto-wygaszanie: po `idle_off_seconds` bez dotyku (0 = wylaczone) oraz
+        # szybciej, po `night_idle_seconds`, w oknie nocnym night_start..night_end.
+        self.idle_off_seconds = max(float(idle_off_seconds or 0), 0.0)
+        self.night_start = parse_hhmm(night_start)
+        self.night_end = parse_hhmm(night_end)
+        self.night_idle_seconds = max(float(night_idle_seconds or 0), 0.0)
+        # tty_path: konsola, ktorej palete sciemniamy przy wybudzeniu (tylko gdy
+        # nie ma backlightu). start() sam wybiera /dev/tty1, jesli da sie pisac.
+        self.tty_path = tty_path
+        self.palette_steps = max(int(palette_steps), 1)
+        self.palette_interval = palette_interval
+        self.wake_delay = wake_delay
         self.backlight_path = backlight_path
         self.fb_blank_path = fb_blank_path
         self.fb_device = fb_device
@@ -154,6 +218,7 @@ class ScreenFader:
         self._screen_on = True
         self._fading = False
         self._last_touch = float("-inf")
+        self._last_activity = clock()
         self._wake_block_until = 0.0
         self._stop = threading.Event()
         self._thread = None
@@ -170,6 +235,12 @@ class ScreenFader:
 
         self._max_brightness = 1
         self._saved_brightness = None
+
+        self._palette_lock = threading.Lock()
+        self._palette_gen = 0
+        self._palette_base = None
+        self._palette_fd = None
+        self._palette_thread = None
 
     # --- sprzet -----------------------------------------------------------
     @staticmethod
@@ -219,6 +290,77 @@ class ScreenFader:
                         self.fb_device = path
                         break
 
+    def _resolve_palette(self):
+        if self.tty_path is None and not IS_WINDOWS:
+            forced = os.environ.get("SCREEN_FADE_TTY", "/dev/tty1")
+            if forced and os.access(forced, os.W_OK):
+                self.tty_path = forced
+
+    def _palette_enabled(self):
+        # Z backlightem rampa idzie jasnoscia; paleta jest tylko zastepstwem.
+        return bool(self.tty_path) and not self.backlight_path
+
+    def _palette_open(self):
+        """Otwiera konsole i zapamietuje biezaca palete (nie zakladamy domyslnej)."""
+        if self._palette_fd is not None:
+            return True
+        try:
+            fd = os.open(self.tty_path, os.O_WRONLY | getattr(os, "O_NOCTTY", 0))
+        except (OSError, TypeError):
+            self.tty_path = None      # nie probuj w kolko
+            return False
+        base = DEFAULT_PALETTE
+        try:
+            import fcntl
+            raw = fcntl.ioctl(fd, GIO_CMAP, bytes(48))
+            base = [tuple(raw[i * 3:i * 3 + 3]) for i in range(16)]
+        except (ImportError, OSError, ValueError):
+            pass
+        self._palette_fd, self._palette_base = fd, base
+        return True
+
+    def _palette_write(self, fraction):
+        """Wywolywac pod _palette_lock."""
+        if not self._palette_open():
+            return
+        data = palette_sequence(scale_palette(self._palette_base, fraction)).encode()
+        try:
+            os.write(self._palette_fd, data)
+        except OSError:
+            pass
+
+    def _palette_set(self, fraction):
+        """Ustawia palete i uniewaznia trwajacy fade-in."""
+        with self._palette_lock:
+            self._palette_gen += 1
+            self._palette_write(fraction)
+
+    def _palette_step(self, gen, fraction):
+        with self._palette_lock:
+            if gen != self._palette_gen or self._stop.is_set():
+                return False
+            self._palette_write(fraction)
+            return True
+
+    def _palette_fade_in(self, gen):
+        # Chwila na pierwsza klatke dashboardu - inaczej rampa idzie po czerni.
+        self.sleep(self.wake_delay)
+        for step in range(1, self.palette_steps + 1):
+            if not self._palette_step(gen, step / self.palette_steps):
+                return
+            if step < self.palette_steps:
+                self.sleep(self.palette_interval)
+
+    def _palette_close(self):
+        self._palette_set(1.0)
+        with self._palette_lock:
+            if self._palette_fd is not None:
+                try:
+                    os.close(self._palette_fd)
+                except OSError:
+                    pass
+                self._palette_fd = None
+
     def _apply_brightness(self, fraction):
         if not self.backlight_path:
             return
@@ -247,6 +389,12 @@ class ScreenFader:
             os.close(fd)
 
     def _fade(self, turn_on):
+        use_palette = self._palette_enabled()
+        if use_palette:
+            # Wybudzenie: czern przed odblankowaniem, zeby pierwsza klatka nie
+            # blysnela pelna jasnoscia. Gaszenie: pelna paleta, zeby animacja
+            # CRT dashboardu byla widoczna (i przerwij ewentualny fade-in).
+            self._palette_set(0.0 if turn_on else 1.0)
         if turn_on:
             self._set_blanked(False)
         # Rampa jasnosci ma sens tylko z backlightem; bez niego od razu
@@ -261,6 +409,12 @@ class ScreenFader:
                 self.sleep(self.fade_interval)
         if turn_on:
             self._apply_brightness(1.0)
+            if use_palette and self._palette_open():
+                gen = self._palette_gen
+                self._palette_thread = threading.Thread(
+                    target=self._palette_fade_in, args=(gen,),
+                    name="palette-fade-in", daemon=True)
+                self._palette_thread.start()
         else:
             self._set_blanked(True)
 
@@ -273,10 +427,43 @@ class ScreenFader:
         with self._lock:
             return self._fading
 
+    def idle_limit(self, minute):
+        """Po ilu sekundach bezczynnosci gasic o danej porze (0 = nigdy)."""
+        limits = []
+        if self.idle_off_seconds:
+            limits.append(self.idle_off_seconds)
+        if self.night_idle_seconds and in_window(minute, self.night_start, self.night_end):
+            limits.append(self.night_idle_seconds)
+        return min(limits) if limits else 0.0
+
+    def auto_off(self, now_dt=None):
+        """Gasi ekran po bezczynnosci; True, gdy wlasnie zgasil.
+
+        Wolane z petli dashboardu. Pomija debounce i blokade po wybudzeniu
+        (to ochrona przed odbiciem dotyku, nie przed bezczynnoscia), ale nigdy
+        nie przerywa trwajacego przejscia.
+        """
+        if now_dt is None:
+            from datetime import datetime
+            now_dt = datetime.now()
+        minute = now_dt.hour * 60 + now_dt.minute
+        with self._lock:
+            limit = self.idle_limit(minute)
+            if (not limit or self._fading or not self._screen_on
+                    or self.clock() - self._last_activity < limit):
+                return False
+            self._fading = True
+        self._fade(False)
+        with self._lock:
+            self._screen_on = False
+            self._fading = False
+        return True
+
     def handle_touch(self):
         """Reakcja na dotkniecie: przelacza ekran, z ochrona przed odbiciem."""
         with self._lock:
             now = self.clock()
+            self._last_activity = now
             if self._fading:
                 return
             if now - self._last_touch < self.touch_debounce:
@@ -378,6 +565,7 @@ class ScreenFader:
         elif etype == EV_ABS and code == ABS_Y:
             self._last_y = value
         elif is_touch_down(event):
+            self._last_activity = self.clock()
             if not self.is_on():
                 self.handle_touch()      # pierwsze dotkniecie tylko budzi
             elif self.navigation:
@@ -395,6 +583,7 @@ class ScreenFader:
         if self._thread is not None:
             return True
         self._resolve_hardware()
+        self._resolve_palette()
         if self.touch_device is None:
             self.touch_device = find_touch_device()
         if self.touch_device is None:
@@ -411,6 +600,7 @@ class ScreenFader:
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout)
         self._set_blanked(False)
+        self._palette_close()         # zawsze oddaj pelne kolory konsoli
         if self.backlight_path and self._saved_brightness is not None:
             self._write(self.backlight_path, self._saved_brightness)
         with self._lock:

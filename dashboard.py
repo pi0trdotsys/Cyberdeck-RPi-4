@@ -13,6 +13,7 @@ Wymaga: python3-rich, python3-psutil
 
 import math
 import os
+import platform
 import random
 import re
 import subprocess
@@ -29,22 +30,26 @@ from rich import box
 
 import psutil
 
+import config as config_mod
+import health
+import mesh as meshlib
+
 try:
     import screen_fade
 except ImportError:  # sam dashboard.py bez modulu - zachowanie jak dotad
     screen_fade = None
 
-# Wezly mesh: (nazwa z `tailscale status`, adres 100.x). IP jest stabilny i nie
-# wymaga MagicDNS, a nazwa zostaje na ekranie, zeby wiadomo bylo co to za host.
-MESH_NODES = (
-    ("pc", "100.99.31.61"),           # ThinkCentre M715q (dawniej "server")
-    ("orangepipc2", "100.105.75.9"),
-    ("yoga11e", "100.115.56.43"),
-)
+# Konfiguracja z config.toml (patrz config.py); bez pliku - domyslne wartosci.
+CFG = config_mod.load()
 
-PAGE_SECONDS = 6     # co ile sekund zmienia sie strona
-AUTO_ROTATE_PAUSE = 60  # po recznym tapnieciu auto-rotate pauzuje tyle sekund
-TICK_SECONDS = 2     # co ile sekund odswiezaja sie dane
+# Fallback mesh, gdy `tailscale status` nie odpowiada: (nazwa, adres 100.x). IP jest
+# stabilny i nie wymaga MagicDNS, a nazwa zostaje na ekranie. Normalnie wezly
+# odkrywa mesh.py z `tailscale status --json` (patrz [mesh] w config.toml).
+MESH_NODES = tuple((e["name"], e["address"]) for e in CFG["mesh"]["static"])
+
+PAGE_SECONDS = CFG["display"]["page_seconds"]            # co ile sekund zmienia sie strona
+AUTO_ROTATE_PAUSE = CFG["display"]["auto_rotate_pause"]  # pauza auto-rotate po tapnieciu
+TICK_SECONDS = CFG["display"]["tick_seconds"]            # co ile sekund odswiezaja sie dane
 
 # Budzet ekranu 60x20: 2 wiersze na ramke + 1 header + 1 linia = 16 na tresc.
 # Szerokosc: 60 - 2 (ramka) - 2 (padding) = 56.
@@ -74,13 +79,7 @@ GLITCH_CHARS = "█▓▒░▄▀"  # CP437 - jednoklatkowy glitch naglowka prz
 
 # Progi per metryka (low, high). RPi throttluje przy ~80C, a microSD zapycha
 # sie szybciej niz RAM - jeden wspolny prog 40/75 mylil ostrzezenia.
-THRESHOLDS = {
-    "cpu": (70, 90),
-    "mem": (70, 90),
-    "swap": (30, 70),
-    "disk": (80, 95),
-    "temp": (65, 80),
-}
+THRESHOLDS = {key: tuple(value) for key, value in CFG["thresholds"].items()}
 
 WEEKDAYS = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")  # CP437-safe skroty
 
@@ -170,8 +169,10 @@ def check_host(host, cache_seconds=8):
     if cached and now - cached["last"] < cache_seconds:
         return cached["text"], cached["style"]
 
-    result = run(f"ping -c 1 -W 1 {host} 2>/dev/null")
-    match = re.search(r"time=([\d.]+)", result) if result else None
+    # Windows (podglad preview.py na PC) ma inne flagi pinga niz Linux na Pi.
+    cmd = f"ping -n 1 -w 1000 {host}" if os.name == "nt" else f"ping -c 1 -W 1 {host} 2>/dev/null"
+    result = run(cmd)
+    match = re.search(r"time[=<]([\d.]+)", result) if result else None
     if match:
         entry = {"text": f"online {float(match.group(1)):.0f}ms", "style": "green", "last": now}
     else:
@@ -438,7 +439,14 @@ def page_system():
         alerts.append(f"DISK {disk.percent:.0f}%")
     if temp is not None and temp >= THRESHOLDS["temp"][1]:
         alerts.append(f"TEMP {temp:.0f}C")
+    hw_alerts, hw_notes = health.collect()   # undervoltage, throttling, RO-FS
+    alerts += hw_alerts
     _page_problems[0] = alerts
+
+    os_row = Text.assemble((" ", DIM), (get_os_release(), DIM_GREEN))
+    if hw_notes:
+        os_row.append("  since boot: ", style=DIM)
+        os_row.append(" ".join(hw_notes), style="yellow")
 
     rows += [
         alert_row(alerts),
@@ -452,7 +460,7 @@ def page_system():
         Text.assemble((" DISK ", DIM_GREEN), (bar(disk.percent, 20), disk_color),
                       (f" {disk.percent:>3.0f}%", disk_color),
                       (f" {disk.used/1e9:.0f}/{disk.total/1e9:.0f}G", DIM_GREEN)),
-        Text.assemble((" ", DIM), (get_os_release(), DIM_GREEN)),
+        os_row,
     ]
     return pad_rows(rows)
 
@@ -525,13 +533,31 @@ def page_docker():
     return pad_rows(rows)
 
 
+def mesh_row(node):
+    """Node -> (nazwa, adres, tekst, styl). Tailscale wie, kto jest offline, wiec
+    takich nie pingujemy (oszczedza ~1 s timeoutu na wezel); online dostaje
+    opoznienie z pinga i rodzaj polaczenia (direct / relay <region>)."""
+    if node.online is False:
+        age = meshlib.format_age(node.age_days)
+        return node.name, node.address, f"offline {age}".strip(), "bold red"
+    text, style = check_host(node.address)
+    if node.online and text.startswith("online"):
+        if node.direct:
+            text += " direct"
+        elif node.relay:
+            text += f" relay {node.relay}"
+    return node.name, node.address, text, style
+
+
 def page_net():
     down_k = _net_rates["down"] / 1024
     up_k = _net_rates["up"] / 1024
     hist_max = max(max(_net_down_hist), max(_net_up_hist), 1)
 
-    mesh = [(name, address, *check_host(address)) for name, address in MESH_NODES]
-    _page_problems[2] = ["MESH"] if mesh and all("offline" in row[2] for row in mesh) else []
+    nodes, source = meshlib.get_nodes(CFG)
+    mesh_rows = [mesh_row(node) for node in nodes]
+    _page_problems[2] = (["MESH"] if mesh_rows
+                         and all("offline" in row[2] for row in mesh_rows) else [])
 
     mesh_title = Text(" » MESH", style=GREEN)
     wifi = get_wifi_signal()
@@ -540,6 +566,8 @@ def page_net():
         quality = min(max((dbm + 90) / 60 * 100, 0), 100)
         mesh_title.append(f"   {iface} {dbm:.0f}dBm ", style=DIM_GREEN)
         mesh_title.append(bar(quality, width=4), style=GREEN)
+    if source == "static":
+        mesh_title.append("  static", style=DIM)   # brak `tailscale` - lista z configu
 
     rows = [
         Text(" DOWNLINK  KB/S", style=DIM_GREEN),
@@ -552,12 +580,12 @@ def page_net():
         mesh_title,
     ]
 
-    for name, address, text, style in mesh:
+    for name, address, text, style in mesh_rows:
         online = "online" in text
         row = Text(" ")
         row.append("█ " if online else "░ ", style=style if online else "bold red")
         row.append(f"{name:<12} {address:<13} ", style=DIM_GREEN if online else DIM)
-        row.append(f"{text:>27}", style=style if online else DIM)
+        row.append(f"{text:>26}", style=style if online else DIM)
         rows.append(row)
 
     rows += [
@@ -692,7 +720,7 @@ def build_frame(page_idx, glitch=False, manual=False, reticle=None):
     if reticle is not None:
         rows = apply_reticle(rows, *reticle)
 
-    hostname = os.uname().nodename
+    hostname = platform.node()
     now_dt = datetime.now()
     now = f"{WEEKDAYS[now_dt.weekday()]} {now_dt.strftime('%d.%m %H:%M')}"
     alert = next((item for items in _page_problems.values() for item in items), "")
@@ -721,7 +749,14 @@ def main():
     # Dotyk: lewa/prawa strefa ekranu przelacza strony, srodek gasi/wybudza.
     # Bez panelu dotykowego (albo na Windowsie) fader.start() zwraca False
     # i dashboard dziala dokladnie jak dotad.
-    fader = screen_fade.ScreenFader(navigation=True) if screen_fade else None
+    power = CFG["power"]
+    fader = screen_fade.ScreenFader(
+        navigation=True,
+        idle_off_seconds=power["idle_off_seconds"],
+        night_start=power["night_start"],
+        night_end=power["night_end"],
+        night_idle_seconds=power["night_idle_seconds"],
+    ) if screen_fade else None
     if fader and not fader.start():
         fader = None
 
@@ -802,6 +837,8 @@ def main():
                     taps = fader.poll_taps() if fader else []
                     if taps:
                         handle_taps(live, taps)
+                    if fader and fader.auto_off():
+                        break           # bezczynnosc / noc - gora petli odegra animacje
                     if time.time() >= next_page_at and time.time() >= manual_until:
                         break           # obrot strony bez zwloki
 
