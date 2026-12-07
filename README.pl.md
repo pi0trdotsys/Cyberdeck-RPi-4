@@ -220,14 +220,25 @@ liczy się czas od nowa.
 Konfiguracja ekranu SPI (sterownik wyświetlacza, kalibracja dotyku) jest otwartym zadaniem - nie
 jest jeszcze objęta przez `install.sh`.
 
-## Wymiana plików (copyparty, opcjonalnie)
+## PiterDrop - wymiana plików (copyparty, opcjonalnie)
 
-`contrib/copyparty/` uruchamia w Dockerze [copyparty](https://github.com/9001/copyparty):
-przerzucasz zdjęcia z telefonu na laptopa przez tailnet - przeglądarka, wznawiane wysyłanie
-i WebDAV, bez chmury. Zrobione pod kartę SD i 2 GB RAM-u: katalog wymiany i indeks to **tmpfs**
-(zero zapisów na SD), pliki znikają po 48 h, wolumen ma limit 320 MiB, a serwer jest dostępny tylko w Tailscale jako `piterdrop` (http://piterdrop:3923) i wymaga
-hasła. Po restarcie Pi wymiana jest pusta - tak ma być. Komendy
-startowe są w nagłówku `contrib/copyparty/docker-compose.yml`.
+`contrib/copyparty/` uruchamia w Dockerze [copyparty](https://github.com/9001/copyparty) z mobilnym
+interfejsem w stylu AirDrop - **PiterDrop**: przerzucasz zdjęcia i pliki między telefonem
+a laptopem przez tailnet, bez chmury. W tailnecie pojawia się jako osobny węzeł `piterdrop`
+(`http://piterdrop:3923`), nigdy w internecie.
+
+- **Telefon na pierwszym miejscu:** duży przycisk wysyłania, skróty Zdjęcia / Aparat / Notatka,
+  żywa skrzynka (nowe pliki z innych urządzeń widać po kilku sekundach), miniatury, pobieranie /
+  udostępnianie / kopiowanie / usuwanie, zip wszystkiego.
+- **Wznawianie:** pliki lecą porcjami po 4 MiB; po zerwaniu połączenia wysyłanie wraca od miejsca,
+  które serwer już ma.
+- **PWA:** z HTTPS (`docker-compose.https.yml`, wymaga *Enable HTTPS* na stronie DNS w Tailscale)
+  instaluje się na ekranie głównym i pojawia się w menu „Udostępnij” na Androidzie.
+- **Oszczędza kartę SD i RAM:** katalog wymiany i indeks to **tmpfs** (zero zapisów na SD), pliki
+  znikają po 48 h, wolumen ma limit 320 MiB, wymagane jest logowanie. Po restarcie Pi wymiana jest
+  pusta - tak ma być. Surowy interfejs copyparty i WebDAV zostają pod `http://piterdrop:3923/drop/`.
+
+Kroki uruchomienia są w nagłówku `contrib/copyparty/docker-compose.yml`.
 
 ## Architektura
 

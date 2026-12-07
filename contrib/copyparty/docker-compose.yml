@@ -19,9 +19,14 @@
 #      sed -i "s/CHANGE-ME/$(openssl rand -base64 18 | tr -d '/+=')/" cfg/copyparty.conf
 #   3. export TS_AUTHKEY=tskey-auth-...
 #      docker compose up -d
-# Strona: http://piterdrop:3923  (uzytkownik `piotr`, haslo z cfg/copyparty.conf)
-# WebDAV: ten sam adres (rclone / Finder / Eksplorator). Klucz jest potrzebny tylko
-# przy pierwszym starcie; stan wezla zostaje w ./data/tailscale.
+# Strona PiterDrop: http://piterdrop:3923  (haslo z cfg/copyparty.conf, konto `piotr`)
+# Surowy interfejs copyparty i WebDAV: http://piterdrop:3923/drop/  (rclone / Finder / Eksplorator).
+# Klucz jest potrzebny tylko przy pierwszym starcie; stan wezla zostaje w ./data/tailscale.
+#
+# Aplikacja na telefon (PWA: ikona na ekranie, "Udostepnij" -> PiterDrop) wymaga HTTPS.
+# Wlacz je opcjonalnym plikiem (najpierw w panelu Tailscale: DNS -> Enable HTTPS):
+#   docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
+# Adres: https://piterdrop.<twoj-tailnet>.ts.net  (zobaczysz go w panelu maszyn)
 
 services:
   piterdrop-ts:
@@ -58,6 +63,7 @@ services:
       - piterdrop-ts
     volumes:
       - ./cfg:/cfg:ro               # tylko do odczytu - serwer nie zapisuje nic na SD
+      - ./web:/w/app:ro             # interfejs PiterDrop (HTML/JS/PWA), bez danych
       # Opcjonalnie: trwaly wolumen na karcie SD (odkomentuj tez [/keep] w copyparty.conf):
       # - ./data/keep:/w/keep
     tmpfs:

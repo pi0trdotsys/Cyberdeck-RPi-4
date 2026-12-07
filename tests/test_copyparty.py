@@ -1,4 +1,4 @@
-"""Spojnosc stosu copyparty: limity pod RAM/SD i brak otwartego dostepu."""
+"""Spojnosc stosu copyparty: limity pod RAM/SD i brak otwartego dostepu do danych."""
 import re
 from pathlib import Path
 
@@ -19,9 +19,27 @@ def _mem_mb(text):
     return int(m.group(1)) * (1024 if m.group(2) == "g" else 1)
 
 
+def _sections(conf):
+    out, name = {}, None
+    for line in conf.splitlines():
+        line = line.split("#", 1)[0].rstrip()
+        m = re.fullmatch(r"\[(.+)\]", line.strip())
+        if m:
+            name = m.group(1)
+            out[name] = []
+        elif name and line.strip():
+            out[name].append(line.strip())
+    return out
+
+
 @pytest.fixture(scope="module")
-def compose():
-    return yaml.safe_load((DIR / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["copyparty"]
+def services():
+    return yaml.safe_load((DIR / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+
+
+@pytest.fixture(scope="module")
+def compose(services):
+    return services["copyparty"]
 
 
 @pytest.fixture(scope="module")
@@ -34,8 +52,8 @@ def test_no_published_ports_and_shares_tailscale_netns(compose):
     assert compose["network_mode"] == "service:piterdrop-ts"
 
 
-def test_sidecar_is_named_piterdrop():
-    svc = yaml.safe_load((DIR / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["piterdrop-ts"]
+def test_sidecar_is_named_piterdrop(services):
+    svc = services["piterdrop-ts"]
     assert svc["environment"]["TS_HOSTNAME"] == "piterdrop"
     assert "tskey" not in str(svc)
 
@@ -54,18 +72,39 @@ def test_config_mounted_read_only(compose):
     assert any(v.endswith(":/cfg:ro") for v in compose["volumes"] if not v.startswith("#"))
 
 
+def test_web_dir_mounted_read_only(compose):
+    assert any(v.startswith("./web:/w/app") and v.endswith(":ro") for v in compose["volumes"])
+
+
 def test_volume_cap_below_tmpfs(compose, conf):
     drop = next(t for t in compose["tmpfs"] if t.startswith("/w/drop"))
     cap = re.search(r"vmaxb:\s*(\d+)m", conf)
     assert cap and int(cap.group(1)) < _size_mb(drop)
 
 
-def test_no_anonymous_access_and_hist_off_sd(conf):
-    active = [l for l in conf.splitlines() if not l.lstrip().startswith("#")]
-    text = "\n".join(active)
-    assert not re.search(r"\b\w*:\s*\*", text), "dostep dla wszystkich"
-    assert "hist: /hist" in text
-    assert re.search(r"lifetime:\s*\d+", text)
+def test_data_volume_requires_login_and_hist_off_sd(conf):
+    sec = _sections(conf)
+    drop = "\n".join(sec["/drop"])
+    assert not re.search(r":\s*\*", drop), "dane dostepne bez hasla"
+    assert "rwmd: piotr" in drop and re.search(r"lifetime:\s*\d+", drop)
+    assert "hist: /hist" in "\n".join(sec["global"])
+
+
+def test_app_volume_is_static_only(conf):
+    app = "\n".join(_sections(conf)["/"])
+    assert "/w/app" in app and "h: *" in app      # tylko pobranie i index.html, bez listingu
+    assert not re.search(r"\b(w|rw|rwmd|a|d)[a-z]*:\s*\*", app)   # nikt anonimowy nie pisze
+
+
+def test_https_overlay_is_valid_and_opt_in():
+    import json
+    overlay = yaml.safe_load((DIR / "docker-compose.https.yml").read_text(encoding="utf-8"))
+    env = overlay["services"]["piterdrop-ts"]["environment"]
+    assert env["TS_SERVE_CONFIG"] == "/config/serve.json"
+    cfg = json.loads((DIR / "serve.json").read_text(encoding="utf-8"))
+    handlers = next(iter(cfg["Web"].values()))["Handlers"]
+    assert handlers["/"]["Proxy"] == "http://127.0.0.1:3923"   # tylko lokalnie, bez Funnel
+    assert "AllowFunnel" not in cfg
 
 
 def test_real_config_and_data_not_committed():

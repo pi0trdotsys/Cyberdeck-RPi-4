@@ -223,14 +223,24 @@ again from that touch.
 SPI screen setup (display driver, touch calibration) is tracked as open work - not covered by
 `install.sh` yet.
 
-## File drop (copyparty, optional)
+## PiterDrop - file drop (copyparty, optional)
 
-`contrib/copyparty/` runs [copyparty](https://github.com/9001/copyparty) in Docker: move photos
-between phone and laptop over the tailnet - browser, resumable uploads and WebDAV, no cloud.
-Built for an SD card and 2 GB of RAM: the drop folder and the index are **tmpfs** (no SD writes),
-files expire after 48 h, the volume is capped at 320 MiB, and it is reachable only inside Tailscale as `piterdrop` (http://piterdrop:3923),
-behind a password. After a reboot the drop is empty by design. See the header of
-`contrib/copyparty/docker-compose.yml` for the setup steps.
+`contrib/copyparty/` runs [copyparty](https://github.com/9001/copyparty) in Docker behind an
+AirDrop-style mobile web app, **PiterDrop**: send photos and files between phone and laptop over
+the tailnet, no cloud. It appears in your tailnet as its own node, `piterdrop`
+(`http://piterdrop:3923`), never on the internet.
+
+- **Phone first:** big send button, photos / camera / note shortcuts, live inbox (new files from
+  other devices show up in seconds), thumbnails, download / share / copy / delete, zip of everything.
+- **Resumable:** files go up in 4 MiB chunks; after a dropped connection the upload continues from
+  what the server already has.
+- **PWA:** with HTTPS (`docker-compose.https.yml`, needs *Enable HTTPS* in the Tailscale DNS page)
+  it installs to the home screen and appears in the Android share sheet ("Share" -> PiterDrop).
+- **Gentle on the SD card and RAM:** the drop folder and index are **tmpfs** (no SD writes), files
+  expire after 48 h, the volume is capped at 320 MiB, login is required. After a reboot the drop is
+  empty by design. The raw copyparty UI and WebDAV stay at `http://piterdrop:3923/drop/`.
+
+Setup steps are in the header of `contrib/copyparty/docker-compose.yml`.
 
 ## Architecture
 

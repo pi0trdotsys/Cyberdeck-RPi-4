@@ -13,9 +13,19 @@
 [accounts]
   piotr: CHANGE-ME      # nazwa: haslo; skrypt z docker-compose.yml wstawi losowe
 
+# Strona PiterDrop (interfejs + PWA): same pliki aplikacji, bez danych, wiec czytelne bez hasla
+# (przegladarka pobiera manifest i service worker bez logowania). Dane sa pod /drop.
+[/]
+  /w/app
+  accs:
+    h: *                # tylko pobranie i index.html, bez listingu katalogu
+  flags:
+    d2d                 # bez bazy i indeksu dla tego wolumenu
+
 # Katalog wymiany: RAM (tmpfs montowany w /w/drop), tylko dla zalogowanego.
 # Brak "rw: *" - nikt bez hasla nie czyta ani nie wysyla, nawet z tailnetu.
-[/]
+# To tez adres WebDAV: http://piterdrop:3923/drop/
+[/drop]
   /w/drop
   accs:
     rwmd: piotr         # odczyt, zapis, przenoszenie, kasowanie
@@ -24,7 +34,6 @@
     lifetime: 172800    # pliki znikaja po 48 h (w sekundach)
     vmaxb: 320m         # wolumen nie przekroczy 320 MiB (tmpfs ma 400m: zapas na wysylki w toku)
     vmaxn: 2k           # ...ani 2048 plikow
-    nodupe              # odrzucaj duplikaty (to samo zdjecie wyslane dwa razy)
 
 # Opcjonalnie: trwaly katalog na karcie SD. Odkomentuj razem z montowaniem
 # ./data/keep w docker-compose.yml. Ograniczone, zeby nie zapchac SD i nie zuzywac jej bez potrzeby.
