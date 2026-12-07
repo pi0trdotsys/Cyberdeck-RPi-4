@@ -7,6 +7,7 @@
   e2dsa                 # indeks plikow (wymagany przez lifetime i limity wolumenu)
   no-robots, force-js   # nie dla wyszukiwarek
   ansi
+  wram                  # zezwol na zapis do RAM-u (tmpfs) - to zamierzone, bez tego copyparty odbiera zapis
   name: piterdrop    # nazwa serwera w przegladarce
   # df: 1               # (opcjonalnie) odrzucaj zapis, gdy wolne miejsce < 1 GB
 

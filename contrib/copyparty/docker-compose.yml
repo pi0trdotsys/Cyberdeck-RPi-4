@@ -72,6 +72,7 @@ services:
       - /hist:size=32m,uid=1000,gid=1000,mode=0750
     environment:
       PYTHONUNBUFFERED: "1"
+      XDG_CONFIG_HOME: /hist       # copyparty zapisuje swoj stan w tmpfs, nie w /cfg (tylko do odczytu)
     mem_limit: 600m                 # 400m + 32m tmpfs + zapas na proces
     stop_grace_period: 15s
     healthcheck:

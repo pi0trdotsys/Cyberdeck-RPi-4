@@ -90,6 +90,11 @@ def test_data_volume_requires_login_and_hist_off_sd(conf):
     assert "hist: /hist" in "\n".join(sec["global"])
 
 
+def test_ram_writes_explicitly_allowed(conf):
+    # Bez `wram` copyparty zdejmuje prawo zapisu z wolumenow bez prawdziwego dysku (tmpfs).
+    assert "wram" in [l.split("#")[0].strip() for l in _sections(conf)["global"]]
+
+
 def test_app_volume_is_static_only(conf):
     app = "\n".join(_sections(conf)["/"])
     assert "/w/app" in app and "h: *" in app      # tylko pobranie i index.html, bez listingu

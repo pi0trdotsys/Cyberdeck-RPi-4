@@ -92,7 +92,11 @@
       setChip("bad", "brak połączenia");
       return;
     }
-    if (!d.perms || !d.perms.includes("write")) return showLogin();
+    if (!d.perms || !d.perms.includes("write")) {
+      // Zalogowany, ale serwer nie pozwala zapisywac: to nie jest problem z haslem.
+      if (d.acct && d.acct !== "*") return showLogin("Zalogowano jako " + d.acct + ", ale serwer nie pozwala zapisywać w katalogu wymiany (sprawdź uprawnienia /w/drop).");
+      return showLogin();
+    }
     loggedIn = true;
     $("login").hidden = true; $("app").hidden = false;
     setChip("ok", "połączono");
@@ -106,9 +110,10 @@
     renderList();
   }
 
-  function showLogin() {
+  function showLogin(msg) {
     loggedIn = false;
     $("app").hidden = true; $("login").hidden = false;
+    if (msg) $("loginErr").textContent = msg;
   }
 
   $("loginForm").addEventListener("submit", async (e) => {
@@ -119,7 +124,7 @@
       await fetch("/?login", { method: "POST", body: fd, credentials: "same-origin" });
       $("pw").value = "";
       await refresh();
-      if (!loggedIn) err.textContent = "Nieprawidłowe hasło.";
+      if (!loggedIn && !err.textContent) err.textContent = "Nieprawidłowe hasło.";
     } catch (_) { err.textContent = "Brak połączenia z serwerem."; }
   });
 
