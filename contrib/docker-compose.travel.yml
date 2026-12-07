@@ -1,0 +1,64 @@
+# docker-compose.travel.yml - kontenery dla podroznego Raspberry Pi 4 (2 GB RAM, karta SD 14 GB).
+#
+# Dobrane pod ten sprzet: wszystkie obrazy maja arm64 (sprawdzone na Docker Hub), razem
+# zajmuja ok. 300 MB RAM-u, a dane sa male (brak mediow, brak duzych baz).
+#
+# Uslugi sluchaja WYLACZNIE na adresie Tailscale Pi, nie na 0.0.0.0 - w hotelu czy
+# pociagu nie wystawiasz wtedy DNS-a ani paneli do obcej sieci LAN.
+#
+# Start:
+#   export TS_IP=$(tailscale ip -4)
+#   docker compose -f docker-compose.travel.yml up -d
+#
+# Potem: AdGuard Home - http://$TS_IP:3000 (kreator pierwszej konfiguracji; po nim panel
+# jest pod portem 8080), Uptime Kuma - http://$TS_IP:3001, ntfy - http://$TS_IP:8081.
+# W panelu Tailscale ustaw DNS (Nameservers -> Custom) na $TS_IP, zeby urzadzenia
+# korzystaly z AdGuarda przez tailnet.
+#
+# Exit node to nie kontener, tylko ustawienie demona (ruch z laptopa/telefonu przez Pi):
+#   sudo tailscale up --advertise-exit-node      # potem zatwierdz w panelu admina
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:            # logi na karcie SD nie moga rosnac bez konca
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  adguard:
+    <<: *common
+    image: adguard/adguardhome:latest
+    ports:
+      - "${TS_IP:?ustaw TS_IP=$(tailscale ip -4)}:53:53/udp"
+      - "${TS_IP}:53:53/tcp"
+      - "${TS_IP}:3000:3000/tcp"      # kreator pierwszej konfiguracji
+      - "${TS_IP}:8080:80/tcp"        # panel po konfiguracji
+    volumes:
+      - ./data/adguard/work:/opt/adguardhome/work
+      - ./data/adguard/conf:/opt/adguardhome/conf
+    mem_limit: 192m
+
+  uptime-kuma:
+    <<: *common
+    image: louislam/uptime-kuma:2
+    ports:
+      - "${TS_IP}:3001:3001/tcp"
+    volumes:
+      - ./data/uptime-kuma:/app/data
+    mem_limit: 256m
+
+  ntfy:
+    <<: *common
+    image: binwiederhier/ntfy:latest
+    command: ["serve"]
+    environment:
+      NTFY_BASE_URL: "http://${TS_IP}:8081"
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_CACHE_DURATION: "24h"      # krotko - mniej zapisow na SD
+    ports:
+      - "${TS_IP}:8081:80/tcp"
+    volumes:
+      - ./data/ntfy:/var/cache/ntfy
+    mem_limit: 64m
