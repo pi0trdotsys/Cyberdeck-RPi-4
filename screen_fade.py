@@ -111,6 +111,16 @@ def is_touch_down(event):
     return False
 
 
+def is_touch_up(event):
+    """Czy zdarzenie konczy dotkniecie (puszczenie palca)."""
+    etype, code, value = event
+    if etype == EV_KEY and code in (BTN_TOUCH, BTN_LEFT):
+        return value == 0
+    if etype == EV_ABS and code == ABS_MT_TRACKING_ID:
+        return value == -1
+    return False
+
+
 class ScreenFader:
     """Wygasza/wybudza ekran dotknieciem; bezpieczny no-op poza Linuxem.
 
@@ -120,8 +130,8 @@ class ScreenFader:
 
     def __init__(self, touch_device=None, backlight_path=None, fb_blank_path=None,
                  fb_device=None, navigation=False, fade_steps=8, fade_interval=0.05,
-                 touch_debounce=0.3, wake_cooldown=0.6, clock=time.monotonic,
-                 sleep=time.sleep):
+                 touch_debounce=0.3, wake_cooldown=0.6, swipe_threshold=0.15,
+                 hold_seconds=0.6, clock=time.monotonic, sleep=time.sleep):
         self.touch_device = touch_device
         self.backlight_path = backlight_path
         self.fb_blank_path = fb_blank_path
@@ -135,6 +145,8 @@ class ScreenFader:
         self.fade_interval = fade_interval
         self.touch_debounce = touch_debounce
         self.wake_cooldown = wake_cooldown
+        self.swipe_threshold = swipe_threshold
+        self.hold_seconds = hold_seconds
         self.clock = clock
         self.sleep = sleep
 
@@ -142,7 +154,6 @@ class ScreenFader:
         self._screen_on = True
         self._fading = False
         self._last_touch = float("-inf")
-        self._last_tap = float("-inf")
         self._wake_block_until = 0.0
         self._stop = threading.Event()
         self._thread = None
@@ -151,6 +162,11 @@ class ScreenFader:
         self._last_x = 0
         self._last_y = 0
         self._abs_ranges = {}
+        self._pressed = False
+        self._press_started = 0.0
+        self._press_horizontal = 0.0
+        self._press_x = 0.0
+        self._press_y = 0.0
 
         self._max_brightness = 1
         self._saved_brightness = None
@@ -233,12 +249,15 @@ class ScreenFader:
     def _fade(self, turn_on):
         if turn_on:
             self._set_blanked(False)
-        for step in range(self.fade_steps + 1):
+        # Rampa jasnosci ma sens tylko z backlightem; bez niego od razu
+        # przelaczamy stan i zostawiamy animacje CRT dashboardowi.
+        steps = self.fade_steps if self.backlight_path else 1
+        for step in range(steps + 1):
             if self._stop.is_set():
                 break
-            fraction = step / self.fade_steps
+            fraction = step / steps
             self._apply_brightness(fraction if turn_on else 1 - fraction)
-            if step < self.fade_steps:
+            if step < steps:
                 self.sleep(self.fade_interval)
         if turn_on:
             self._apply_brightness(1.0)
@@ -276,6 +295,8 @@ class ScreenFader:
             if turn_on:
                 # Pierwsze dotkniecie po wybudzeniu ma tylko wybudzac.
                 self._wake_block_until = self.clock() + self.wake_cooldown
+                # Stare tapy sprzed wygaszenia nie maja znaczenia po powrocie.
+                self._taps.clear()
 
     # --- dotyk jako nawigacja ---------------------------------------------
     @staticmethod
@@ -308,18 +329,39 @@ class ScreenFader:
         fraction = min(max((value - low) / (high - low), 0.0), 1.0)
         return 1.0 - fraction if self.tap_invert else fraction
 
-    def _queue_tap(self):
-        now = self.clock()
-        if now - self._last_tap < self.touch_debounce:
+    def _screen_x(self):
+        """Pozioma wspolrzedna ekranu 0..1 (z uwzglednieniem SCREEN_FADE_TAP_AXIS)."""
+        if self.tap_axis == "y":
+            return self._fraction(ABS_Y, self._last_y)
+        return self._fraction(ABS_X, self._last_x)
+
+    def _press_down(self):
+        if self._pressed:      # drugie zdarzenie 'down' z tego samego dotkniecia
             return
-        self._last_tap = now
-        axis = ABS_Y if self.tap_axis == "y" else ABS_X
-        source = self._last_y if self.tap_axis == "y" else self._last_x
-        tap = Tap(self.zone_for(self._fraction(axis, source)),
-                  self._fraction(ABS_X, self._last_x),
-                  self._fraction(ABS_Y, self._last_y))
+        self._pressed = True
+        self._press_started = self.clock()
+        self._press_horizontal = self._screen_x()
+        self._press_x = self._fraction(ABS_X, self._last_x)
+        self._press_y = self._fraction(ABS_Y, self._last_y)
+
+    def _press_up(self):
+        if not self._pressed:
+            return
+        self._pressed = False
+        if not self.is_on():
+            return                 # ekran zgasił się w trakcie przytrzymania
+        duration = self.clock() - self._press_started
+        dx = self._screen_x() - self._press_horizontal
+
+        if abs(dx) >= self.swipe_threshold:
+            zone = "swipe_right" if dx > 0 else "swipe_left"
+        elif duration >= self.hold_seconds:
+            zone = "hold"
+        else:
+            zone = self.zone_for(self._press_horizontal)
+
         with self._lock:
-            self._taps.append(tap)
+            self._taps.append(Tap(zone, self._press_x, self._press_y))
 
     def poll_taps(self):
         """Oddaje i czysci zakolejkowane dotkniecia (Tap: strefa + wspolrzedne)."""
@@ -339,9 +381,11 @@ class ScreenFader:
             if not self.is_on():
                 self.handle_touch()      # pierwsze dotkniecie tylko budzi
             elif self.navigation:
-                self._queue_tap()
+                self._press_down()
             else:
                 self.handle_touch()
+        elif self.navigation and is_touch_up(event):
+            self._press_up()
 
     # --- watek ------------------------------------------------------------
     def start(self):
@@ -402,6 +446,26 @@ class ScreenFader:
 
 
 if __name__ == "__main__":
+    import sys
+
+    if "--tap-test" in sys.argv:
+        # Kalibracja: dotknij ekranu i sprawdz, czy strefa/wspolrzedne sie
+        # zgadzaja (ew. ustaw SCREEN_FADE_TAP_AXIS / SCREEN_FADE_TAP_INVERT).
+        fader = ScreenFader(navigation=True)
+        if not fader.start():
+            raise SystemExit("brak panelu dotykowego (ustaw SCREEN_FADE_TOUCH)")
+        print("dotknij ekranu - Ctrl-C konczy")
+        try:
+            while True:
+                for tap in fader.poll_taps():
+                    print(f"zone={tap.zone:<11} x={tap.x:.3f} y={tap.y:.3f}")
+                time.sleep(0.05)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            fader.stop()
+        raise SystemExit(0)
+
     # Reczne uruchomienie do testow na urzadzeniu: dotyk gasi/wybudza ekran.
     fader = ScreenFader()
     if not fader.start():

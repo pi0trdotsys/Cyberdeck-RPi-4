@@ -123,9 +123,11 @@ Touching the screen turns it off (a CRT power-off animation; the backlight is di
 hardware exposes `/sys/class/backlight`), the next touch wakes it - the first touch of a blank
 screen only wakes it. `screen_fade.py` finds the touch panel by a name containing `touch`;
 override it with `SCREEN_FADE_TOUCH` (and the framebuffer with `SCREEN_FADE_FB`). Tapping the
-left/right third of the screen flips pages, the centre blanks/wakes; after a manual pick
-auto-rotation pauses for a minute. If the touch axes are swapped use `SCREEN_FADE_TAP_AXIS=y`,
-and for an inverted axis `SCREEN_FADE_TAP_INVERT=1`.
+left/right third of the screen flips pages, the centre blanks/wakes; swiping left/right also
+flips pages and a long press locks/unlocks the page. After a manual pick auto-rotation pauses
+for a minute. If the touch axes are swapped use `SCREEN_FADE_TAP_AXIS=y`, and for an inverted
+axis `SCREEN_FADE_TAP_INVERT=1`. Calibration: `python3 screen_fade.py --tap-test` prints the
+zone and coordinates of each touch.
 
 SPI screen setup and the compact-layout redesign are tracked as open work - not covered by the
 install steps above yet.

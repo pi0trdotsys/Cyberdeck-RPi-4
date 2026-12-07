@@ -123,8 +123,10 @@ sprzęt udostępnia `/sys/class/backlight`), kolejne dotknięcie wybudza - pierw
 wygaszonego ekranu tylko wybudza. `screen_fade.py` sam znajduje panel dotykowy po nazwie
 zawierającej `touch`; inne urządzenie wymuszasz przez `SCREEN_FADE_TOUCH` (a framebuffer przez
 `SCREEN_FADE_FB`). Tapnięcie lewej/prawej części ekranu przełącza strony, środek gasi/wybudza;
-po ręcznym wyborze auto-rotate pauzuje na minutę. Gdy osie dotyku są zamienione:
-`SCREEN_FADE_TAP_AXIS=y`, a przy odwróconej osi `SCREEN_FADE_TAP_INVERT=1`.
+swipe w lewo/prawo też zmienia stronę, a długie przytrzymanie blokuje/odblokowuje stronę.
+Po ręcznym wyborze auto-rotate pauzuje na minutę. Gdy osie dotyku są zamienione:
+`SCREEN_FADE_TAP_AXIS=y`, a przy odwróconej osi `SCREEN_FADE_TAP_INVERT=1`. Kalibracja:
+`python3 screen_fade.py --tap-test` pokazuje strefę i współrzędne dotknięcia.
 
 Konfiguracja ekranu SPI i przeprojektowanie na kompaktowy layout są otwartymi zadaniami - nie są
 jeszcze objęte powyższymi krokami instalacji.

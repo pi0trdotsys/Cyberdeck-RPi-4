@@ -130,8 +130,30 @@ def test_navigation_queues_tap_zones(x, zone):
     fader._abs_ranges = {sf.ABS_X: (0, 100), sf.ABS_Y: (0, 100)}
     fader._last_x = x
     fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 1))
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 0))
     assert [tap.zone for tap in fader.poll_taps()] == [zone]
     assert fader.is_on()            # nawigacja nie gasi ekranu
+
+
+def test_navigation_detects_swipe():
+    fader, clock = make_fader(navigation=True)
+    fader._abs_ranges = {sf.ABS_X: (0, 100), sf.ABS_Y: (0, 100)}
+    fader._last_x = 20
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 1))
+    clock.now += 0.2
+    fader._last_x = 80
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 0))
+    assert fader.poll_taps()[0].zone == "swipe_right"
+
+
+def test_navigation_detects_hold():
+    fader, clock = make_fader(navigation=True)
+    fader._abs_ranges = {sf.ABS_X: (0, 100), sf.ABS_Y: (0, 100)}
+    fader._last_x = 50
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 1))
+    clock.now += 1.0
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 0))
+    assert fader.poll_taps()[0].zone == "hold"
 
 
 def test_navigation_first_touch_after_off_wakes_without_tap():
@@ -141,7 +163,29 @@ def test_navigation_first_touch_after_off_wakes_without_tap():
     clock.now += 0.5
     fader._last_x = 90
     fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 1))
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 0))
     assert fader.is_on()            # tylko wybudzil
+    assert fader.poll_taps() == []
+
+
+def test_release_after_screen_off_does_not_queue_tap():
+    fader, _ = make_fader(navigation=True)
+    fader._abs_ranges = {sf.ABS_X: (0, 100), sf.ABS_Y: (0, 100)}
+    fader._last_x = 90
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 1))   # press
+    fader.handle_touch()                               # ekran gasnie w trakcie
+    assert not fader.is_on()
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 0))   # release
+    assert fader.poll_taps() == []
+
+
+def test_wake_drops_stale_taps():
+    fader, clock = make_fader(navigation=True)
+    fader._taps.append(sf.Tap("right", 0.9, 0.5))
+    fader.handle_touch()            # wygaszenie
+    clock.now += 0.5
+    fader.handle_touch()            # wybudzenie
+    assert fader.is_on()
     assert fader.poll_taps() == []
 
 
@@ -150,7 +194,9 @@ def test_navigation_debounces_double_events():
     fader._abs_ranges = {sf.ABS_X: (0, 100), sf.ABS_Y: (0, 100)}
     fader._last_x = 90
     fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 1))
-    fader._handle_event((sf.EV_ABS, sf.ABS_MT_TRACKING_ID, 1))  # ten sam dotyk
+    fader._handle_event((sf.EV_ABS, sf.ABS_MT_TRACKING_ID, 1))   # ten sam dotyk
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 0))
+    fader._handle_event((sf.EV_ABS, sf.ABS_MT_TRACKING_ID, -1))  # to samo puszczenie
     assert len(fader.poll_taps()) == 1
 
 
@@ -161,6 +207,7 @@ def test_navigation_can_use_y_axis_and_invert(monkeypatch):
     fader._abs_ranges = {sf.ABS_X: (0, 100), sf.ABS_Y: (0, 100)}
     fader._last_y = 10             # 0.1 -> invert -> 0.9 -> prawa strefa
     fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 1))
+    fader._handle_event((sf.EV_KEY, sf.BTN_TOUCH, 0))
     assert fader.poll_taps()[0].zone == "right"
 
 

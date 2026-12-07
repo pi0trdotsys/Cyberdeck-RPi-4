@@ -151,6 +151,8 @@ BIG_GLYPHS = {
 }
 
 _host_check_cache = {}
+# Problemy z ostatniego renderu kazdej strony - dla zakladek i routingu uwagi.
+_page_problems = {}
 
 
 def run(cmd):
@@ -277,16 +279,55 @@ def get_tailscale_ip():
 
 
 def get_docker_containers():
-    """Lista (nazwa, status). Pusta jesli docker niedostepny bez sudo."""
-    out = run("docker ps -a --format '{{.Names}}\t{{.Status}}' 2>/dev/null")
-    if not out:
-        return []
+    """Lista (nazwa, status) albo None, gdy Docker jest niedostepny.
+
+    None (a nie []) rozroznia "daemon nie odpowiada" od "zero kontenerow".
+    """
+    try:
+        out = subprocess.check_output(
+            ["docker", "ps", "-a", "--format", "{{.Names}}\t{{.Status}}"],
+            text=True, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        return None
     rows = []
     for line in out.splitlines():
         parts = line.split("\t")
         if len(parts) == 2:
             rows.append((parts[0], parts[1]))
     return rows
+
+
+def get_top_processes(limit=3):
+    """Top procesy po CPU: lista (nazwa, cpu%, mem%)."""
+    procs = []
+    for proc in psutil.process_iter(["name", "cpu_percent", "memory_percent"]):
+        try:
+            info = proc.info
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+        procs.append((info["name"] or "?", info["cpu_percent"] or 0.0,
+                      info["memory_percent"] or 0.0))
+    procs.sort(key=lambda item: item[1], reverse=True)
+    return procs[:limit]
+
+
+def get_wifi_signal():
+    """Sygnał WiFi z /proc/net/wireless: (interfejs, dBm) albo None."""
+    try:
+        with open("/proc/net/wireless") as f:
+            lines = f.readlines()[2:]
+    except OSError:
+        return None
+    for line in lines:
+        if ":" not in line:
+            continue
+        name, rest = line.split(":", 1)
+        fields = rest.split()
+        try:
+            return name.strip(), float(fields[2])  # link quality, level, noise
+        except (IndexError, ValueError):
+            continue
+    return None
 
 
 def docker_status(status):
@@ -397,6 +438,7 @@ def page_system():
         alerts.append(f"DISK {disk.percent:.0f}%")
     if temp is not None and temp >= THRESHOLDS["temp"][1]:
         alerts.append(f"TEMP {temp:.0f}C")
+    _page_problems[0] = alerts
 
     rows += [
         alert_row(alerts),
@@ -415,9 +457,37 @@ def page_system():
     return pad_rows(rows)
 
 
+def no_signal_rows():
+    """Klasyczny 'NO SIGNAL' z blokow CP437 - zamiast pustki, gdy brak danych."""
+    bars = ("█▓▒░" * 14)[:CONTENT_WIDTH]
+    return [
+        Text("█" * CONTENT_WIDTH, style=DIM),
+        Text(bars, style=DIM_GREEN),
+        Rule(style=DIM),
+        Text("N O   C A R R I E R".center(CONTENT_WIDTH), style="bold red"),
+        Rule(style=DIM),
+        Text(bars, style=DIM_GREEN),
+        Text("█" * CONTENT_WIDTH, style=DIM),
+    ]
+
+
 def page_docker():
     containers = get_docker_containers()
+
+    if containers is None:
+        _page_problems[1] = ["DOCKER"]
+        rows = [
+            Text(" CONTAINERS RUNNING", style=DIM_GREEN),
+            *big_lines("0", DIM),
+            Text(" daemon unreachable", style="bold red"),
+            Rule(style=DIM),
+            *no_signal_rows(),
+        ]
+        return pad_rows(rows)
+
     running = [c for c in containers if c[1].lower().startswith("up")]
+    _page_problems[1] = [name[:8] for name, status in containers
+                        if docker_status(status)[1] in ("yellow", "bold red")]
 
     rows = [
         Text(" CONTAINERS RUNNING", style=DIM_GREEN),
@@ -428,22 +498,29 @@ def page_docker():
     ]
 
     if not containers:
-        rows.append(Text(" (no containers - docker ps -a)", style=DIM))
+        rows.append(Text(" (no containers)", style=DIM))
     else:
-        # 9 wierszy na liste; jesli kontenerow wiecej, ostatni wiersz mowi ile
-        # zostalo ukrytych - obciecie ma byc widoczne, nie ciche.
-        limit = 8 if len(containers) <= 8 else 7
+        # 8 wierszy na liste, 2 na TOP; jesli kontenerow wiecej, ostatni wiersz
+        # mowi ile zostalo ukrytych - obciecie ma byc widoczne, nie ciche.
+        limit = 8
+        if len(containers) > limit:
+            limit -= 1
         for name, status in containers[:limit]:
             code, style = docker_status(status)
             marker = "█ " if style == "green" else ("▒ " if style == "yellow" else "░ ")
             row = Text(" ", style=style)
             row.append(marker, style=style)
             row.append(f"{name[:20]:<20} ", style=DIM_GREEN)
-            row.append(f"{code:<8}", style=style)
+            row.append(f"{code:>8}", style=style)
             rows.append(row)
         hidden = len(containers) - limit
         if hidden > 0:
             rows.append(Text(f"   +{hidden} more", style=DIM))
+
+    top_row = Text(" TOP ", style=DIM_GREEN)
+    for name, cpu, _ in get_top_processes(3):
+        top_row.append(f"{name[:8]} {cpu:.0f}%  ", style=GREEN)
+    rows += [Rule(style=DIM), top_row]
 
     return pad_rows(rows)
 
@@ -453,6 +530,17 @@ def page_net():
     up_k = _net_rates["up"] / 1024
     hist_max = max(max(_net_down_hist), max(_net_up_hist), 1)
 
+    mesh = [(name, address, *check_host(address)) for name, address in MESH_NODES]
+    _page_problems[2] = ["MESH"] if mesh and all("offline" in row[2] for row in mesh) else []
+
+    mesh_title = Text(" » MESH", style=GREEN)
+    wifi = get_wifi_signal()
+    if wifi:
+        iface, dbm = wifi
+        quality = min(max((dbm + 90) / 60 * 100, 0), 100)
+        mesh_title.append(f"   {iface} {dbm:.0f}dBm ", style=DIM_GREEN)
+        mesh_title.append(bar(quality, width=4), style=GREEN)
+
     rows = [
         Text(" DOWNLINK  KB/S", style=DIM_GREEN),
         *big_lines(f"{down_k:.0f}K", GREEN),
@@ -461,17 +549,15 @@ def page_net():
         Text.assemble((" dn ", DIM_GREEN), (hist_bar(_net_down_hist, hist_max), GREEN)),
         Text.assemble((" up ", DIM_GREEN), (hist_bar(_net_up_hist, hist_max), GREEN)),
         Rule(style=DIM),
-        Text(" » MESH", style=GREEN),
+        mesh_title,
     ]
 
-    for name, address in MESH_NODES:
-        text, style = check_host(address)
+    for name, address, text, style in mesh:
         online = "online" in text
         row = Text(" ")
         row.append("█ " if online else "░ ", style=style if online else "bold red")
-        row.append(f"{name:<12} ", style=DIM_GREEN if online else DIM)
-        row.append(f"{address:<13} ", style=DIM_GREEN if online else DIM)
-        row.append(text, style=style if online else DIM)
+        row.append(f"{name:<12} {address:<13} ", style=DIM_GREEN if online else DIM)
+        row.append(f"{text:>27}", style=style if online else DIM)
         rows.append(row)
 
     rows += [
@@ -493,16 +579,18 @@ def alert_row(alerts):
     return Text(" !! " + "  ".join(alerts) + " !!", style="black on red")
 
 
-def page_tabs(page_idx, manual=False):
+def page_tabs(page_idx, manual=False, problems=None):
     """Zakladki w subtitle panelu: nazwa strony + znacznik aktywnej.
 
-    █ = auto-rotate, ♦ = tryb manualny (auto wstrzymane po tapnieciu).
+    █ = auto-rotate, ♦ = tryb manualny, ! = strona ma problem (czerwona).
     """
+    problems = problems or {}
     tabs = Text()
     for i, (name, _) in enumerate(PAGES):
         active = i == page_idx
-        style = GREEN if active else DIM
-        marker = "♦" if active and manual else "█" if active else "░"
+        problem = bool(problems.get(i))
+        style = "bold red" if problem else GREEN if active else DIM
+        marker = "!" if problem else "♦" if active and manual else "█" if active else "░"
         tabs.append(f"{name[:3]} ", style=style)
         tabs.append(marker, style=style)
         if i < len(PAGES) - 1:
@@ -518,47 +606,100 @@ def glitch_text(s):
     )
 
 
-def header_text(hostname, name, now, width=CONTENT_WIDTH, glitch=False):
+def header_text(hostname, name, now, width=CONTENT_WIDTH, glitch=False,
+                alert="", beat=False):
     """Pasek naglowka w reverse-video - zawsze dokladnie `width` znakow."""
-    right = f"{now} "
+    badge = f"!!{alert} " if alert else ""
+    clock = f"{'█' if beat else '░'} {now} "
     left = f" {hostname}  » {name}"
-    left = left[:max(width - len(right), 0)]
-    line = left + " " * max(width - len(left) - len(right), 0) + right
-    line = line[:width]
+    left = left[:max(width - len(badge) - len(clock) - 1, 0)]
+    line = left + " " * max(width - len(left) - len(badge) - len(clock), 0)
     if glitch:
         line = glitch_text(line)
-    style = "reverse bold green" if glitch else "reverse green"
-    return Text(line, style=style)
+    text = Text(line, style="reverse bold green" if glitch else "reverse green")
+    if badge:
+        text.append(badge, style="reverse bold red")
+    text.append(clock, style="reverse green")
+    return text
 
 
-def crt_off_frames(width=CONTENT_WIDTH, height=20, delay=0.08):
-    """Krotka animacja gasnacej lampy CRT przed wygaszeniem ekranu.
+def apply_reticle(rows, col, row, width=CONTENT_WIDTH):
+    """Naklada celownik na wiersz tresci pod wspolrzedne ekranu (60x20).
 
-    Ten panel SPI nie ma sterowanego podswietlenia (brak backlightu w sysfs),
-    wiec to jedyny plynny efekt: linia -> kreska -> punkt -> czarno.
+    Tresc strony to wiersze 3..18 ekranu (border, header, rule) i kolumny
+    2..57 (border + padding).
     """
-    def centered(content):
-        rows = [Text("")] * height
-        rows[height // 2] = Text(content, style=DIM_GREEN)
-        return Group(*rows)
-
-    return [
-        (centered("─" * width), delay),
-        (centered("─" * (width // 2)), delay),
-        (centered("─" * (width // 6)), delay),
-        (centered("█"), delay * 2),
-        (Group(*[Text("")] * height), 0),
-    ]
+    rows = list(rows)
+    idx = row - 3
+    if not (0 <= idx < len(rows)) or not isinstance(rows[idx], Text):
+        return rows
+    target = rows[idx].copy()
+    target.truncate(width, pad=True)
+    c = min(max(col - 2, 0), width - 1)
+    rows[idx] = target[:c] + Text("+", style="bold yellow") + target[c + 1:]
+    return rows
 
 
-def build_frame(page_idx, glitch=False, manual=False):
+def capture_lines(renderable, width=60, height=20):
+    """Renderuje klatke do czystego tekstu (bez ANSI) na potrzeby animacji CRT."""
+    console = Console(width=width, height=height, color_system=None,
+                      force_terminal=False)
+    with console.capture() as capture:
+        console.print(renderable, end="")
+    lines = capture.get().splitlines()[:height]
+    return lines + [""] * (height - len(lines))
+
+
+def crt_off_frames(frame, width=60, height=20, delay=0.05):
+    """Animacja gasnacej lampy CRT: pionowe zgniecenie -> poziome -> punkt.
+
+    Klatka jest renderowana raz do siatki 60x20, a kolejne kroki tylko
+    probkuja jej wiersze i znaki - tanio nawet na RPi.
+    """
+    lines = capture_lines(frame, width, height)
+
+    def frame_of(rows):
+        padded = [""] * height
+        top = (height - len(rows)) // 2
+        padded[top:top + len(rows)] = rows[:height - top]
+        return Group(*[Text(row[:width], style=GREEN) for row in padded])
+
+    frames = []
+    # 1) pion: zostaje coraz mniej wierszy, wszystkie wokol srodka
+    for keep in (14, 9, 5, 3, 1):
+        if keep > 1:
+            indexes = [round(i * (height - 1) / (keep - 1)) for i in range(keep)]
+        else:
+            indexes = [height // 2]
+        frames.append((frame_of([lines[i] for i in indexes]), delay))
+
+    # 2) poziom: najbogatszy wiersz zweza sie do srodka, na koncu punkt
+    middle = lines[height // 2]
+    if not middle.strip():
+        middle = max(lines, key=lambda line: len(line.strip()))
+    for keep in (40, 24, 10, 2):
+        start = max((len(middle) - keep) // 2, 0)
+        segment = middle[start:start + keep]
+        frames.append((frame_of([segment if segment.strip() else "─" * keep]), delay))
+    frames.append((frame_of(["█"]), delay * 2))
+    frames.append((Group(*[Text("")] * height), 0))
+    return frames
+
+
+def build_frame(page_idx, glitch=False, manual=False, reticle=None):
     name, builder = PAGES[page_idx]
+    rows = builder()                 # odswieza tez _page_problems
+    if reticle is not None:
+        rows = apply_reticle(rows, *reticle)
+
     hostname = os.uname().nodename
     now_dt = datetime.now()
     now = f"{WEEKDAYS[now_dt.weekday()]} {now_dt.strftime('%d.%m %H:%M')}"
+    alert = next((item for items in _page_problems.values() for item in items), "")
+    beat = int(time.time() / TICK_SECONDS) % 2 == 0
 
-    body = [header_text(hostname, name, now, glitch=glitch),
-            Rule(style=DIM_GREEN)] + builder()
+    body = [header_text(hostname, name, now, glitch=glitch, alert=alert, beat=beat),
+            Rule(style=DIM_GREEN)] + rows
 
     return Panel(
         Group(*body),
@@ -566,7 +707,7 @@ def build_frame(page_idx, glitch=False, manual=False):
         border_style=GREEN,
         title="QTECHCORE // RPI4",
         title_align="center",
-        subtitle=page_tabs(page_idx, manual=manual),
+        subtitle=page_tabs(page_idx, manual=manual, problems=_page_problems),
         subtitle_align="center",
         padding=(0, 1),
     )
@@ -588,6 +729,10 @@ def main():
     screen_was_on = True
     manual_until = 0.0
     next_page_at = time.time() + PAGE_SECONDS
+    locked = False
+
+    def manual_now():
+        return locked or time.time() < manual_until
 
     def switch(live, idx, manual):
         """Zmiana strony z jednoklatkowym glitchem naglowka."""
@@ -596,20 +741,36 @@ def main():
         live.update(build_frame(idx, manual=manual))
 
     def handle_taps(live, taps):
-        nonlocal page_idx, manual_until, next_page_at
+        nonlocal page_idx, manual_until, next_page_at, locked
         for tap in taps:
-            if tap.zone == "left":
+            # Celownik na 80 ms: natychmiastowy feedback dotyku.
+            live.update(build_frame(page_idx, manual=manual_now(),
+                                    reticle=(int(tap.x * 60), int(tap.y * 20))))
+            time.sleep(0.08)
+
+            if tap.zone == "hold":
+                # Long-press: zablokuj/odblokuj strone na stale.
+                locked = not locked
+                if locked:
+                    manual_until = next_page_at = float("inf")
+                else:
+                    manual_until = 0.0
+                    next_page_at = time.time() + PAGE_SECONDS
+                live.update(build_frame(page_idx, manual=manual_now()))
+                continue
+            if tap.zone in ("left", "swipe_right"):
                 page_idx = (page_idx - 1) % len(PAGES)
                 switch(live, page_idx, manual=True)
-            elif tap.zone == "right":
+            elif tap.zone in ("right", "swipe_left"):
                 page_idx = (page_idx + 1) % len(PAGES)
                 switch(live, page_idx, manual=True)
             else:
                 fader.handle_touch()      # srodek: wygaszenie/wybudzenie
                 continue
-            # Reczny wybor strony wstrzymuje auto-rotate.
-            manual_until = time.time() + AUTO_ROTATE_PAUSE
-            next_page_at = manual_until
+            if not locked:
+                # Reczny wybor strony wstrzymuje auto-rotate.
+                manual_until = time.time() + AUTO_ROTATE_PAUSE
+                next_page_at = manual_until
 
     try:
         with Live(build_frame(0), console=console, refresh_per_second=1, screen=True) as live:
@@ -620,7 +781,8 @@ def main():
                     if screen_was_on:
                         screen_was_on = False
                         # Animacja gaszenia tylko raz na przejscie.
-                        for frame, delay in crt_off_frames():
+                        for frame, delay in crt_off_frames(
+                                build_frame(page_idx, manual=manual_now())):
                             live.update(frame)
                             if delay:
                                 time.sleep(delay)
@@ -630,7 +792,7 @@ def main():
                     # Pierwszy render po wybudzeniu - bez czekania na tick.
                     screen_was_on = True
                     next_page_at = time.time() + PAGE_SECONDS
-                    live.update(build_frame(page_idx, manual=time.time() < manual_until))
+                    live.update(build_frame(page_idx, manual=manual_now()))
 
                 # Sen w krotkich plastrach: dotyk ma reagowac od razu, a nie
                 # dopiero po pelnym TICK_SECONDS.
@@ -646,11 +808,13 @@ def main():
                 now = time.time()
                 if now >= next_page_at and now >= manual_until:
                     page_idx = (page_idx + 1) % len(PAGES)
-                    next_page_at = now + PAGE_SECONDS
+                    # Strona z problemem zostaje dluzej na ekranie.
+                    dwell = PAGE_SECONDS * 2 if _page_problems.get(page_idx) else PAGE_SECONDS
+                    next_page_at = now + dwell
                     switch(live, page_idx, manual=False)
 
                 sample_net()
-                live.update(build_frame(page_idx, manual=now < manual_until))
+                live.update(build_frame(page_idx, manual=manual_now()))
     finally:
         if fader:
             fader.stop()

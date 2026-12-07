@@ -4,6 +4,7 @@ import subprocess
 from unittest import mock
 
 import pytest
+from rich.console import Console
 from rich.rule import Rule
 from rich.text import Text
 
@@ -13,8 +14,10 @@ import dashboard as dash
 @pytest.fixture(autouse=True)
 def clean_host_cache():
     dash._host_check_cache.clear()
+    dash._page_problems.clear()
     yield
     dash._host_check_cache.clear()
+    dash._page_problems.clear()
 
 
 # ── rysowanie ───────────────────────────────────────────────────────────────
@@ -135,13 +138,26 @@ def test_run_swallows_errors(monkeypatch):
 
 
 def test_get_docker_containers_parses_tab_separated_rows(monkeypatch):
-    monkeypatch.setattr(dash, "run", lambda cmd: "web\tUp 2 hours\ndb\tExited (0) 3 days ago\nbroken line")
+    monkeypatch.setattr(
+        subprocess, "check_output",
+        lambda *a, **k: "web\tUp 2 hours\ndb\tExited (0) 3 days ago\nbroken line")
     assert dash.get_docker_containers() == [("web", "Up 2 hours"), ("db", "Exited (0) 3 days ago")]
 
 
-def test_get_docker_containers_empty_when_docker_unavailable(monkeypatch):
-    monkeypatch.setattr(dash, "run", lambda cmd: "")
-    assert dash.get_docker_containers() == []
+def test_get_docker_containers_none_when_docker_unavailable(monkeypatch):
+    def boom(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, "docker")
+
+    monkeypatch.setattr(subprocess, "check_output", boom)
+    assert dash.get_docker_containers() is None
+
+
+def test_get_docker_containers_none_when_docker_missing(monkeypatch):
+    def boom(*args, **kwargs):
+        raise FileNotFoundError("docker")
+
+    monkeypatch.setattr(subprocess, "check_output", boom)
+    assert dash.get_docker_containers() is None
 
 
 @pytest.mark.parametrize(
@@ -290,10 +306,14 @@ def test_alert_row_shows_banner_with_alerts():
 
 
 def test_crt_off_frames_collapse_to_blank():
-    frames = dash.crt_off_frames()
+    frames = dash.crt_off_frames(dash.build_frame(0))
     assert len(frames) >= 3
     assert frames[-1][1] == 0                    # ostatnia klatka bez opoznienia
     assert all(delay > 0 for _, delay in frames[:-1])
+    console = Console(width=60, height=20, color_system=None)
+    with console.capture() as cap:
+        console.print(frames[-1][0])
+    assert cap.get().strip() == ""
 
 
 def test_every_page_keeps_content_height(monkeypatch):
@@ -303,3 +323,72 @@ def test_every_page_keeps_content_height(monkeypatch):
     monkeypatch.setattr(dash, "get_docker_containers", lambda: [("web", "Up 2 hours")])
     for builder in (dash.page_system, dash.page_docker, dash.page_net):
         assert len(builder()) == dash.CONTENT_ROWS
+
+
+# ── nowe zrodla danych i stany ──────────────────────────────────────────────
+class _FakeProc:
+    def __init__(self, info):
+        self.info = info
+
+
+def test_get_top_processes_sorts_by_cpu_and_limits(monkeypatch):
+    procs = [
+        _FakeProc({"name": "a", "cpu_percent": 5, "memory_percent": 1}),
+        _FakeProc({"name": "b", "cpu_percent": 50, "memory_percent": 2}),
+        _FakeProc({"name": "c", "cpu_percent": 20, "memory_percent": 3}),
+    ]
+    monkeypatch.setattr(dash.psutil, "process_iter", lambda fields: procs)
+    assert dash.get_top_processes(2) == [("b", 50, 2), ("c", 20, 3)]
+
+
+WIRELESS = """\
+Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE
+ face | tus | link level noise |  nwid  crypt   frag  retry   misc | beacon | 22
+ wlan0: 0000   54.  -56.  -256        0      0      0      0      0        0
+"""
+
+
+def test_get_wifi_signal_parses_level():
+    with mock.patch("builtins.open", mock.mock_open(read_data=WIRELESS)):
+        assert dash.get_wifi_signal() == ("wlan0", -56.0)
+
+
+def test_get_wifi_signal_none_without_interface():
+    with mock.patch("builtins.open", side_effect=FileNotFoundError):
+        assert dash.get_wifi_signal() is None
+
+
+def test_no_signal_rows_fit_content_width():
+    for row in dash.no_signal_rows():
+        if isinstance(row, Text):
+            assert len(row.plain) <= dash.CONTENT_WIDTH
+
+
+def test_docker_page_shows_no_signal_without_daemon(monkeypatch):
+    monkeypatch.setattr(dash, "get_docker_containers", lambda: None)
+    rows = dash.page_docker()
+    assert len(rows) == dash.CONTENT_ROWS
+    assert any("daemon unreachable" in row.plain
+               for row in rows if isinstance(row, Text))
+
+
+def test_page_tabs_marks_problem_page():
+    tabs = dash.page_tabs(0, problems={1: ["DOCKER"]})
+    assert "!" in tabs.plain
+
+
+def test_header_text_alert_badge_keeps_width():
+    header = dash.header_text("rpi", "SYSTEM", "Mo 07.12 14:05", alert="TEMP 81C")
+    assert len(header.plain) == dash.CONTENT_WIDTH
+    assert "!!TEMP 81C" in header.plain
+
+
+def test_apply_reticle_marks_cell_on_content_row():
+    rows = [Text(""), Text(""), Text("A" * dash.CONTENT_WIDTH)] + [Text("")] * 13
+    out = dash.apply_reticle(rows, 12, 5)     # kolumna 12, wiersz ekranu 5
+    assert out[2].plain == "A" * 10 + "+" + "A" * (dash.CONTENT_WIDTH - 11)
+
+
+def test_apply_reticle_ignores_non_text_rows():
+    rows = [Rule()] * dash.CONTENT_ROWS
+    assert dash.apply_reticle(rows, 10, 5) == rows
