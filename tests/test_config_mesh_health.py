@@ -80,13 +80,13 @@ def status(*peers, state="Running"):
 
 
 def test_parse_status_extracts_ipv4_label_and_connection():
-    text = status(peer("pc", "100.99.31.61", cur_addr="1.2.3.4:41641"),
+    text = status(peer("server", "100.99.31.61", cur_addr="1.2.3.4:41641"),
                   peer("yoga11e", "100.115.56.43", online=False,
                        last_seen=NOW - timedelta(days=3)),
                   peer("orangepipc2", "100.105.75.9", relay="waw"))
     nodes = {n.name: n for n in mesh.parse_status(text, now=NOW)}
-    assert set(nodes) == {"pc", "yoga11e", "orangepipc2"}       # bez wezla Self
-    assert nodes["pc"].address == "100.99.31.61" and nodes["pc"].direct
+    assert set(nodes) == {"server", "yoga11e", "orangepipc2"}       # bez wezla Self
+    assert nodes["server"].address == "100.99.31.61" and nodes["server"].direct
     assert nodes["orangepipc2"].relay == "waw" and not nodes["orangepipc2"].direct
     assert nodes["yoga11e"].online is False and round(nodes["yoga11e"].age_days) == 3
 

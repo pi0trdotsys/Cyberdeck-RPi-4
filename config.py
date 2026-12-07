@@ -33,7 +33,7 @@ DEFAULTS = {
         "max_nodes": 3,             # tyle wierszy miesci sie na ekranie 60x20
         "hide_offline_days": 14,    # dawno nieobecne wezly (np. stary rpi) znikaja z listy
         "static": [                 # fallback, gdy `tailscale` nie odpowiada
-            {"name": "pc", "address": "100.99.31.61"},
+            {"name": "server", "address": "100.99.31.61"},
             {"name": "orangepipc2", "address": "100.105.75.9"},
             {"name": "yoga11e", "address": "100.115.56.43"},
         ],
