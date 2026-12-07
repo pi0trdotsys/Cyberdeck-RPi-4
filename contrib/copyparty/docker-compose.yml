@@ -8,8 +8,8 @@
 #   * po restarcie kontenera lub Pi wymiana jest pusta - to zamierzone.
 #     Co ma przetrwac, zdejmij z Pi od razu albo wlacz opcjonalny wolumen `keep` (nizej).
 #
-# Strona "piterdrop": kontener Tailscale (sidecar) dolacza do tailnetu jako osobny wezel
-# `piterdrop`, a copyparty dzieli z nim siec. Nic nie jest publikowane na portach Pi
+# Strona PiterDrop pod krotkim adresem http://pa : kontener Tailscale (sidecar) dolacza
+# do tailnetu jako osobny wezel `pa`, a copyparty dzieli z nim siec. Nic nie jest publikowane na portach Pi
 # ani do internetu - strona istnieje tylko wewnatrz Tailscale. Nazwa `rpi` Pi sie nie zmienia.
 #
 # Start (raz):
@@ -19,23 +19,23 @@
 #      sed -i "s/CHANGE-ME/$(openssl rand -base64 18 | tr -d '/+=')/" cfg/copyparty.conf
 #   3. export TS_AUTHKEY=tskey-auth-...
 #      docker compose up -d
-# Strona PiterDrop: http://piterdrop:3923  (haslo z cfg/copyparty.conf, konto `piotr`)
-# Surowy interfejs copyparty i WebDAV: http://piterdrop:3923/drop/  (rclone / Finder / Eksplorator).
+# Strona PiterDrop: http://pa  (lub http://pa:3923; haslo z cfg/copyparty.conf, konto `piotr`)
+# Surowy interfejs copyparty i WebDAV: http://pa/drop/  (rclone / Finder / Eksplorator).
 # Klucz jest potrzebny tylko przy pierwszym starcie; stan wezla zostaje w ./data/tailscale.
 #
 # Aplikacja na telefon (PWA: ikona na ekranie, "Udostepnij" -> PiterDrop) wymaga HTTPS.
 # Wlacz je opcjonalnym plikiem (najpierw w panelu Tailscale: DNS -> Enable HTTPS):
 #   docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
-# Adres: https://piterdrop.<twoj-tailnet>.ts.net  (zobaczysz go w panelu maszyn)
+# Adres: https://pa.<twoj-tailnet>.ts.net  (zobaczysz go w panelu maszyn)
 
 services:
   piterdrop-ts:
     image: tailscale/tailscale:stable
     container_name: piterdrop-ts
-    hostname: piterdrop
+    hostname: pa
     restart: unless-stopped
     environment:
-      TS_HOSTNAME: piterdrop
+      TS_HOSTNAME: pa
       TS_AUTHKEY: "${TS_AUTHKEY:-}"
       TS_STATE_DIR: /var/lib/tailscale
       TS_USERSPACE: "false"
@@ -58,9 +58,11 @@ services:
     container_name: copyparty
     user: "1000:1000"
     restart: unless-stopped
-    network_mode: service:piterdrop-ts   # wspolna siec = adres wezla piterdrop
+    network_mode: service:piterdrop-ts   # wspolna siec = adres wezla pa
     depends_on:
-      - piterdrop-ts
+      piterdrop-ts:
+        condition: service_started
+        restart: true               # copyparty dzieli siec z sidecarem: po jego odtworzeniu musi wstac od nowa
     volumes:
       - ./cfg:/cfg:ro               # tylko do odczytu - serwer nie zapisuje nic na SD
       - ./web:/w/app:ro             # interfejs PiterDrop (HTML/JS/PWA), bez danych
@@ -68,12 +70,12 @@ services:
       # - ./data/keep:/w/keep
     tmpfs:
       # tmpfs liczy sie do mem_limit kontenera - suma ponizej musi sie w nim zmiescic.
-      - /w/drop:size=400m,uid=1000,gid=1000,mode=0750
+      - /w/drop:size=768m,uid=1000,gid=1000,mode=0750
       - /hist:size=32m,uid=1000,gid=1000,mode=0750
     environment:
       PYTHONUNBUFFERED: "1"
       XDG_CONFIG_HOME: /hist       # copyparty zapisuje swoj stan w tmpfs, nie w /cfg (tylko do odczytu)
-    mem_limit: 600m                 # 400m + 32m tmpfs + zapas na proces
+    mem_limit: 900m                 # 768m + 32m tmpfs + zapas na proces
     stop_grace_period: 15s
     healthcheck:
       test: ["CMD-SHELL", "wget --spider -q 127.0.0.1:3923/?reset=/._"]

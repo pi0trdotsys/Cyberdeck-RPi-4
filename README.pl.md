@@ -224,8 +224,8 @@ jest jeszcze objęta przez `install.sh`.
 
 `contrib/copyparty/` uruchamia w Dockerze [copyparty](https://github.com/9001/copyparty) z mobilnym
 interfejsem w stylu AirDrop - **PiterDrop**: przerzucasz zdjęcia i pliki między telefonem
-a laptopem przez tailnet, bez chmury. W tailnecie pojawia się jako osobny węzeł `piterdrop`
-(`http://piterdrop:3923`), nigdy w internecie.
+a laptopem przez tailnet, bez chmury. W tailnecie pojawia się jako osobny węzeł `pa`
+(`http://pa`), nigdy w internecie.
 
 - **Telefon na pierwszym miejscu:** duży przycisk wysyłania, skróty Zdjęcia / Aparat / Notatka,
   żywa skrzynka (nowe pliki z innych urządzeń widać po kilku sekundach), miniatury, pobieranie /
@@ -235,8 +235,8 @@ a laptopem przez tailnet, bez chmury. W tailnecie pojawia się jako osobny węze
 - **PWA:** z HTTPS (`docker-compose.https.yml`, wymaga *Enable HTTPS* na stronie DNS w Tailscale)
   instaluje się na ekranie głównym i pojawia się w menu „Udostępnij” na Androidzie.
 - **Oszczędza kartę SD i RAM:** katalog wymiany i indeks to **tmpfs** (zero zapisów na SD), pliki
-  znikają po 48 h, wolumen ma limit 320 MiB, wymagane jest logowanie. Po restarcie Pi wymiana jest
-  pusta - tak ma być. Surowy interfejs copyparty i WebDAV zostają pod `http://piterdrop:3923/drop/`.
+  znikają po 36 h, wolumen ma limit 640 MiB, wymagane jest logowanie. Po restarcie Pi wymiana jest
+  pusta - tak ma być. Surowy interfejs copyparty i WebDAV zostają pod `http://pa/drop/`.
 
 Kroki uruchomienia są w nagłówku `contrib/copyparty/docker-compose.yml`.
 

@@ -1,7 +1,7 @@
 # Nakladka: HTTPS wewnatrz Tailscale dla PiterDrop (potrzebne do instalacji PWA i service workera).
 # Wymaga wlaczonego HTTPS w panelu Tailscale (DNS -> HTTPS Certificates -> Enable).
 #   docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
-# Strona zostaje tez pod http://piterdrop:3923. Nadal tylko w tailnecie - bez Funnel.
+# Strona zostaje tez pod http://pa (port 80) i http://pa:3923. Nadal tylko w tailnecie - bez Funnel.
 services:
   piterdrop-ts:
     environment:
