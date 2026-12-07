@@ -55,7 +55,7 @@ fi
 
 say "Pliki dashboardu -> $DASH_DIR"
 mkdir -p "$DASH_DIR" "$TMUX_DIR"
-for f in dashboard.py screen_fade.py config.py mesh.py health.py run-dashboard.sh; do
+for f in dashboard.py screen_fade.py config.py mesh.py health.py raspberry.py run-dashboard.sh; do
     install -m 0755 "$SRC/$f" "$DASH_DIR/$f"
 done
 # config.toml tylko, gdy go nie ma - nie nadpisujemy zmian uzytkownika.

@@ -24,6 +24,8 @@ import threading
 import time
 from collections import deque, namedtuple
 
+from config import in_window, parse_hhmm  # okno nocne; wspolne z malinka
+
 # --- evdev ----------------------------------------------------------------
 EV_KEY = 1
 EV_ABS = 3
@@ -59,27 +61,6 @@ DEFAULT_PALETTE = (
 
 EVIOCGNAME_LEN = 256
 EVIOCGNAME = (2 << 30) | (EVIOCGNAME_LEN << 16) | (ord("E") << 8) | 0x06
-
-
-def parse_hhmm(text):
-    """'23:30' -> minuty od polnocy; None dla pustego/blednego napisu."""
-    try:
-        hours, minutes = str(text).strip().split(":")
-        hours, minutes = int(hours), int(minutes)
-    except ValueError:
-        return None
-    if not (0 <= hours < 24 and 0 <= minutes < 60):
-        return None
-    return hours * 60 + minutes
-
-
-def in_window(minute, start, end):
-    """Czy minuta doby lezy w oknie [start, end); okno moze przechodzic przez polnoc."""
-    if start is None or end is None or start == end:
-        return False
-    if start < end:
-        return start <= minute < end
-    return minute >= start or minute < end
 
 
 def scale_palette(base, fraction):

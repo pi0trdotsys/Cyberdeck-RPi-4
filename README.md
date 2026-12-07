@@ -155,6 +155,28 @@ software fault but aren't:
 
 Together with the existing temperature, disk and Docker alerts, anything wrong gets a red tab.
 
+## The raspberry
+
+The raspberry on the SYSTEM page is a status indicator, not just decoration. It redraws about four
+times a second (only the sprite - the data is still sampled every tick) and reacts to:
+
+| Situation | What it does |
+|---|---|
+| CPU load | leaves "breathe" - slowly when idle, faster from 40%, yellow from 80% |
+| Temperature from the warn threshold | sweat drops run down its side; from the hot threshold two drops, it shakes and the fruit blinks red/yellow |
+| Undervoltage | the seeds flicker like a bad bulb, with a full blackout every sixth frame |
+| Read-only filesystem | a crack runs down the fruit |
+| All mesh nodes offline | it fades and a blinking `?` appears |
+| Container `SICK` / `EXIT` | the right side is bitten off |
+| Network traffic | seeds fall off the right side, more of them the busier the link |
+| Night (`sleep_from`..`sleep_to`) | it falls asleep: leaves droop, eyes close, `z z Z` float up - unless something above is wrong |
+| Touch | tapping the raspberry makes it jump and wink |
+
+Tapping the raspberry does **not** flip the page (it sits in the right-hand third of the screen);
+tap anywhere else in that third, or swipe, to change page. `[raspberry]` in `config.toml` switches
+the animations off (`animate = false` keeps only the leaf colours), changes `fps`, the sleep window
+and the poke. Everything uses CP437-safe glyphs; the sweat is the only cyan on screen.
+
 ## Touch: pages and screen off
 
 Touching the screen turns it off (a CRT power-off animation; the backlight is dimmed when the

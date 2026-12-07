@@ -30,7 +30,7 @@ if [ -z "$HOST" ]; then
 fi
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-FILES=(dashboard.py screen_fade.py config.py mesh.py health.py run-dashboard.sh)
+FILES=(dashboard.py screen_fade.py config.py mesh.py health.py raspberry.py run-dashboard.sh)
 REMOTE_DIR=".config/dashboard"
 
 for f in "${FILES[@]}"; do
@@ -43,19 +43,23 @@ if [ "$DRY" -eq 1 ]; then
 fi
 
 echo "==> Kopiuje na $HOST:$REMOTE_DIR"
-ssh "$HOST" "mkdir -p ~/$REMOTE_DIR"
+ssh "$HOST" "mkdir -p ~/$REMOTE_DIR ~/.config/tmux"
 if command -v rsync >/dev/null 2>&1 && ssh "$HOST" "command -v rsync" >/dev/null 2>&1; then
     (cd "$SRC" && rsync -a "${FILES[@]}" "$HOST:$REMOTE_DIR/")
 else
     (cd "$SRC" && scp -q "${FILES[@]}" "$HOST:$REMOTE_DIR/")
 fi
 
+# session.sh trzyma komende okna dashboardu (run-dashboard.sh) - bez niego stara sesja
+# tmux, zalozona starsza wersja, restartowalaby zwykla powloke zamiast dashboardu.
+scp -q "$SRC/session.sh" "$HOST:.config/tmux/session.sh"
+
 echo "==> Sprawdzam skladnie na Pi i restartuje"
 # Heredoc w cudzyslowie: zmienne rozwija zdalna powloka, nie ta lokalna.
 ssh "$HOST" bash -s <<'REMOTE'
 set -u
 cd ~/.config/dashboard
-if ! python3 -m py_compile dashboard.py screen_fade.py config.py mesh.py health.py; then
+if ! python3 -m py_compile dashboard.py screen_fade.py config.py mesh.py health.py raspberry.py; then
     echo "BLAD SKLADNI - dashboard NIE zostal zrestartowany (dziala stara wersja w pamieci)." >&2
     exit 1
 fi
@@ -65,7 +69,9 @@ if systemctl is-enabled "cyberdeck@$USER" >/dev/null 2>&1; then
         && echo "zrestartowano usluge cyberdeck@$USER" \
         || { echo "sudo wymaga hasla - uruchom: sudo systemctl restart cyberdeck@$USER" >&2; exit 1; }
 elif tmux has-session -t main 2>/dev/null; then
-    tmux respawn-window -k -t main:dashboard \
+    # Komenda podana jawnie: respawn-window bez niej wznawia ORYGINALNA komende okna,
+    # a w sesjach zalozonych starym session.sh to zwykla powloka (ekran: "piotr@rpi:~$").
+    tmux respawn-window -k -t main:dashboard "bash \$HOME/.config/dashboard/run-dashboard.sh" \
         && echo "zrestartowano okno tmux main:dashboard"
 else
     echo "nie widze dzialajacego dashboardu (ani uslugi, ani sesji tmux) - pliki wgrane."

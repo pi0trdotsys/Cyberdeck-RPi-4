@@ -38,6 +38,13 @@ DEFAULTS = {
             {"name": "yoga11e", "address": "100.115.56.43"},
         ],
     },
+    "raspberry": {
+        "animate": True,            # animacje i nastroje malinki na stronie SYSTEM
+        "fps": 4,                   # klatek/s animacji (tylko przerysowanie malinki)
+        "sleep_from": "23:00",      # od tej pory malinka zasypia ("" = nigdy)
+        "sleep_to": "06:00",
+        "poke": True,               # dotkniecie malinki = podskok
+    },
     "power": {
         "idle_off_seconds": 0,      # 0 = nie gas po bezczynnosci
         "night_start": "",          # np. "23:00" - w tym oknie gasimy szybciej
@@ -45,6 +52,27 @@ DEFAULTS = {
         "night_idle_seconds": 30,   # bezczynnosc, po ktorej gasimy w nocy
     },
 }
+
+
+def parse_hhmm(text):
+    """'23:30' -> minuty od polnocy; None dla pustego/blednego napisu."""
+    try:
+        hours, minutes = str(text).strip().split(":")
+        hours, minutes = int(hours), int(minutes)
+    except ValueError:
+        return None
+    if not (0 <= hours < 24 and 0 <= minutes < 60):
+        return None
+    return hours * 60 + minutes
+
+
+def in_window(minute, start, end):
+    """Czy minuta doby lezy w oknie [start, end); okno moze przechodzic przez polnoc."""
+    if start is None or end is None or start == end:
+        return False
+    if start < end:
+        return start <= minute < end
+    return minute >= start or minute < end
 
 
 def candidate_paths(env=None, home=None, here=None):

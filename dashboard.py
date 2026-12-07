@@ -33,6 +33,7 @@ import psutil
 import config as config_mod
 import health
 import mesh as meshlib
+import raspberry
 
 try:
     import screen_fade
@@ -50,6 +51,7 @@ MESH_NODES = tuple((e["name"], e["address"]) for e in CFG["mesh"]["static"])
 PAGE_SECONDS = CFG["display"]["page_seconds"]            # co ile sekund zmienia sie strona
 AUTO_ROTATE_PAUSE = CFG["display"]["auto_rotate_pause"]  # pauza auto-rotate po tapnieciu
 TICK_SECONDS = CFG["display"]["tick_seconds"]            # co ile sekund odswiezaja sie dane
+ANIM_FPS = max(int(CFG["raspberry"]["fps"]), 1)          # klatek/s animacji malinki
 
 # Budzet ekranu 60x20: 2 wiersze na ramke + 1 header + 1 linia = 16 na tresc.
 # Szerokosc: 60 - 2 (ramka) - 2 (padding) = 56.
@@ -83,52 +85,14 @@ THRESHOLDS = {key: tuple(value) for key, value in CFG["thresholds"].items()}
 
 WEEKDAYS = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")  # CP437-safe skroty
 
-# Malinka 13x10. Poprzednia wersja (gladka kula + szypulka) czytala sie jako
-# WISNIA - malina to owoc zbiorowy, wiec o rozpoznawalnosci decyduja widoczne
-# pestkowce i ksztalt naparstkowy (szeroka gora, zwezajacy sie dol), a nie sama
-# czerwien. Stad wzor dwutonowy: '#' to jasny pestkowiec, '.' to ciemniejszy
-# szew miedzy nimi, a kolejne rzedy sa przesuniete wzgledem siebie.
-RASPBERRY_PATTERN = [
-    ("  \u2584\u2588\u2584   \u2584\u2588\u2584  ", True),
-    ("  \u2580\u2588\u2588\u2584 \u2584\u2588\u2588\u2580  ", True),
-    ("     \u2580\u2588\u2580     ", True),
-    (" ##.##.##.## ", False),
-    ("##.##.##.##.#", False),
-    ("  ##.##.##.##", False),
-    (" ##.##.##.## ", False),
-    ("  #.##.##.#  ", False),
-    ("   ##.##.##  ", False),
-    ("    \u2580###\u2580    ", False),
-]
+# Malinka (wzor, nastroje i animacje) zyje w raspberry.py.
+RASPBERRY_PATTERN = raspberry.PATTERN
 
 
 def raspberry_row(idx, cpu=0, temp=None, phase=0):
-    """Jeden wiersz malinki; liscie oddychaja z CPU, owoc ostrzega temperatura.
-
-    phase (0/1) zmienia sie co tick, wiec jasnosc lisci pulsuje bez dodatkowych
-    renderow; przy wysokim CPU/temp kolor przelacza sie na ostrzegawczy.
-    """
-    pattern, leaf = RASPBERRY_PATTERN[idx]
-    if leaf:
-        if cpu >= 80 or (temp or 0) >= 80:
-            style = "bold yellow"
-        elif cpu >= 40:
-            style = "bold green" if phase else "green"
-        else:
-            style = "green" if phase else "dim green"
-    else:
-        style = "bold red" if (temp is None or temp < 75) else "bold yellow"
-    row = Text()
-    for ch in pattern:
-        if ch == " ":
-            row.append(" ")
-        elif ch == "#":
-            row.append("\u2588", style=style)
-        elif ch == ".":
-            row.append("\u2591", style="red")  # szew miedzy pestkowcami
-        else:
-            row.append(ch, style=style)
-    return row
+    """Jeden wiersz malinki w stanie bazowym (bez efektow); phase 0/1 = oddech lisci."""
+    mood = raspberry.Mood(cpu=cpu, temp=temp)
+    return raspberry.rows(mood, frame=phase * ANIM_FPS)[idx]
 
 
 # Cyfry blokowe 3x5 - naglowkowa metryka kazdej strony.
@@ -388,20 +352,91 @@ def pad_rows(rows, target=CONTENT_ROWS):
     return out + [Text("")] * (target - len(out))
 
 
-def page_system():
-    per_cpu = psutil.cpu_percent(percpu=True)
-    cpu_avg = sum(per_cpu) / len(per_cpu) if per_cpu else 0
-    mem = psutil.virtual_memory()
-    swap = psutil.swap_memory()
-    disk = psutil.disk_usage("/")
-    load1, _, _ = psutil.getloadavg()
-    temp = get_cpu_temp()
+_system_cache = {}
+_poke = {"at": None}
+
+# Obszar malinki na ekranie 60x20 (kolumna, wiersz): dotkniecie tu = podskok, nie zmiana strony.
+POKE_COLS = (44, 58)
+POKE_ROWS = (3, 12)
+
+
+def poke():
+    """Dotkniecie malinki - startuje animacje podskoku."""
+    _poke["at"] = time.monotonic()
+
+
+def poke_age():
+    at = _poke["at"]
+    return None if at is None else time.monotonic() - at
+
+
+def in_raspberry(page_idx, x, y):
+    """Czy dotkniecie (ulamki ekranu 0..1) trafilo w malinke na stronie SYSTEM."""
+    if page_idx != 0 or not CFG["raspberry"]["poke"]:
+        return False
+    col, row = int(x * 60), int(y * 20)
+    return POKE_COLS[0] <= col <= POKE_COLS[1] and POKE_ROWS[0] <= row <= POKE_ROWS[1]
+
+
+def system_snapshot(refresh=True):
+    """Dane strony SYSTEM. Odswiezane co tick; animacja malinki (kilka klatek na
+    sekunde) rysuje z cache, bo psutil.cpu_percent ma sens tylko w odstepach."""
+    if refresh or not _system_cache:
+        per_cpu = psutil.cpu_percent(percpu=True)
+        hw_alerts, hw_notes = health.collect()   # undervoltage, throttling, RO-FS
+        _system_cache.update(
+            per_cpu=per_cpu,
+            cpu_avg=sum(per_cpu) / len(per_cpu) if per_cpu else 0,
+            mem=psutil.virtual_memory(),
+            swap=psutil.swap_memory(),
+            disk=psutil.disk_usage("/"),
+            load1=psutil.getloadavg()[0],
+            temp=get_cpu_temp(),
+            hw_alerts=hw_alerts,
+            hw_notes=hw_notes,
+            os_release=get_os_release(),
+        )
+    return _system_cache
+
+
+def raspberry_mood(snap):
+    """Stan malinki z biezacych danych: temperatura, alarmy, mesh, docker, siec, pora."""
+    cfg = CFG["raspberry"]
+    if not cfg["animate"]:
+        return raspberry.Mood(cpu=snap["cpu_avg"], temp=snap["temp"])
+    now = datetime.now()
+    sleeping = config_mod.in_window(now.hour * 60 + now.minute,
+                                    config_mod.parse_hhmm(cfg["sleep_from"]),
+                                    config_mod.parse_hhmm(cfg["sleep_to"]))
+    return raspberry.Mood(
+        cpu=snap["cpu_avg"],
+        temp=snap["temp"],
+        temp_warn=THRESHOLDS["temp"][0],
+        temp_hot=THRESHOLDS["temp"][1],
+        undervolt="UNDERVOLT" in snap["hw_alerts"],
+        rofs="RO-FS" in snap["hw_alerts"],
+        mesh_down="MESH" in _page_problems.get(2, []),
+        docker_bad=bool(_page_problems.get(1)),
+        net_kbs=(_net_rates["down"] + _net_rates["up"]) / 1024,
+        sleeping=sleeping,
+        poke_age=poke_age() if cfg["poke"] else None,
+    )
+
+
+def page_system(refresh=True, frame=None):
+    """refresh=False: dane z cache (klatka animacji malinki miedzy tickami)."""
+    snap = system_snapshot(refresh)
+    per_cpu, cpu_avg = snap["per_cpu"], snap["cpu_avg"]
+    mem, swap, disk = snap["mem"], snap["swap"], snap["disk"]
+    load1, temp = snap["load1"], snap["temp"]
+    hw_alerts, hw_notes = snap["hw_alerts"], snap["hw_notes"]
 
     uptime_s = time.time() - psutil.boot_time()
     h, m = int(uptime_s // 3600), int((uptime_s % 3600) // 60)
 
     temp_str = f"{temp:.0f}C" if temp is not None else "n/a"
-    phase = int(time.time() / TICK_SECONDS) % 2
+    if frame is None:
+        frame = int(time.monotonic() * ANIM_FPS)
 
     # Lewa kolumna: 8 wierszy zestawionych 1:1 z 8 wierszami malinki.
     left = [
@@ -415,10 +450,11 @@ def page_system():
         Text(""),
     ]
 
+    art = raspberry.rows(raspberry_mood(snap), frame, ANIM_FPS)
     rows = []
-    for i in range(len(RASPBERRY_PATTERN)):
+    for i in range(len(art)):
         cell = left[i] if i < len(left) else Text("")
-        rows.append(compose(cell, raspberry_row(i, cpu_avg, temp, phase)))
+        rows.append(compose(cell, art[i]))
 
     # Minibary zamiast liczb: 4 rdzenie po 3 komorki czytaja sie wzrokiem.
     # Ograniczamy jawnie - na maszynie z 8+ rdzeniami linia by sie zawinela.
@@ -439,11 +475,10 @@ def page_system():
         alerts.append(f"DISK {disk.percent:.0f}%")
     if temp is not None and temp >= THRESHOLDS["temp"][1]:
         alerts.append(f"TEMP {temp:.0f}C")
-    hw_alerts, hw_notes = health.collect()   # undervoltage, throttling, RO-FS
     alerts += hw_alerts
     _page_problems[0] = alerts
 
-    os_row = Text.assemble((" ", DIM), (get_os_release(), DIM_GREEN))
+    os_row = Text.assemble((" ", DIM), (snap["os_release"], DIM_GREEN))
     if hw_notes:
         os_row.append("  since boot: ", style=DIM)
         os_row.append(" ".join(hw_notes), style="yellow")
@@ -714,9 +749,11 @@ def crt_off_frames(frame, width=60, height=20, delay=0.05):
     return frames
 
 
-def build_frame(page_idx, glitch=False, manual=False, reticle=None):
+def build_frame(page_idx, glitch=False, manual=False, reticle=None, animate=False):
     name, builder = PAGES[page_idx]
-    rows = builder()                 # odswieza tez _page_problems
+    # animate: klatka miedzy tickami - strona SYSTEM rysuje sie z cache danych,
+    # zmienia sie tylko malinka (psutil nie jest pytany kilka razy na sekunde).
+    rows = builder(refresh=False) if animate and builder is page_system else builder()
     if reticle is not None:
         rows = apply_reticle(rows, *reticle)
 
@@ -760,6 +797,9 @@ def main():
     if fader and not fader.start():
         fader = None
 
+    animate = CFG["raspberry"]["animate"]
+    anim_interval = 1.0 / ANIM_FPS
+    next_anim = 0.0
     page_idx = 0
     screen_was_on = True
     manual_until = 0.0
@@ -782,6 +822,11 @@ def main():
             live.update(build_frame(page_idx, manual=manual_now(),
                                     reticle=(int(tap.x * 60), int(tap.y * 20))))
             time.sleep(0.08)
+
+            if (tap.zone in ("left", "center", "right")
+                    and in_raspberry(page_idx, tap.x, tap.y)):
+                poke()                # dotkniecie malinki: podskok zamiast zmiany strony
+                continue
 
             if tap.zone == "hold":
                 # Long-press: zablokuj/odblokuj strone na stale.
@@ -833,10 +878,16 @@ def main():
                 # dopiero po pelnym TICK_SECONDS.
                 deadline = time.time() + TICK_SECONDS
                 while time.time() < deadline:
-                    time.sleep(min(0.1, max(deadline - time.time(), 0.0)))
+                    time.sleep(min(0.1, anim_interval / 2, max(deadline - time.time(), 0.0)))
                     taps = fader.poll_taps() if fader else []
                     if taps:
                         handle_taps(live, taps)
+                    if animate and page_idx == 0 and time.monotonic() >= next_anim:
+                        # Klatka animacji malinki; refresh=True, bo Live odswieza sie
+                        # sam tylko raz na sekunde.
+                        next_anim = time.monotonic() + anim_interval
+                        live.update(build_frame(page_idx, manual=manual_now(), animate=True),
+                                    refresh=True)
                     if fader and fader.auto_off():
                         break           # bezczynnosc / noc - gora petli odegra animacje
                     if time.time() >= next_page_at and time.time() >= manual_until:

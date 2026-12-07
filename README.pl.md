@@ -152,6 +152,28 @@ softu, a nią nie są:
 
 Razem z alarmami temperatury, dysku i Dockera każdy problem daje czerwoną zakładkę.
 
+## Malinka
+
+Malinka na stronie SYSTEM jest wskaźnikiem stanu, a nie tylko ozdobą. Przerysowuje się ok. czterech
+razy na sekundę (tylko sprite - dane nadal są próbkowane co tick) i reaguje na:
+
+| Sytuacja | Co robi |
+|---|---|
+| Obciążenie CPU | liście "oddychają" - wolno w spoczynku, szybciej od 40%, żółkną od 80% |
+| Temperatura od progu ostrzegawczego | po boku spływają krople potu; od progu krytycznego dwie krople, drży, a owoc miga czerwono-żółto |
+| Niedobór napięcia | pestki migoczą jak żarówka na słabym zasilaczu, co szósta klatka pełne zgaszenie |
+| System plików tylko do odczytu | przez owoc biegnie pęknięcie |
+| Wszystkie węzły mesh offline | blednie i pojawia się migające `?` |
+| Kontener `SICK` / `EXIT` | prawy bok jest nadgryziony |
+| Ruch sieciowy | z prawej odpadają pestki, im większy ruch, tym więcej |
+| Noc (`sleep_from`..`sleep_to`) | zasypia: liście opadają, oczy się zamykają, unoszą się `z z Z` - chyba że coś z powyższych jest nie tak |
+| Dotyk | dotknięcie malinki daje podskok i mrugnięcie |
+
+Dotknięcie malinki **nie** zmienia strony (leży w prawej trzeciej części ekranu); żeby zmienić
+stronę, dotknij gdziekolwiek indziej w tej części albo przesuń palcem. Sekcja `[raspberry]` w
+`config.toml` wyłącza animacje (`animate = false` zostawia tylko kolory liści), zmienia `fps`, okno
+snu i podskok. Wszystko używa znaków bezpiecznych dla CP437; krople potu to jedyny cyjan na ekranie.
+
 ## Dotyk: strony i wygaszanie
 
 Dotknięcie ekranu gasi go (animacja gasnącej lampy CRT; podświetlenie jest przygaszane, jeśli

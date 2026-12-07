@@ -32,6 +32,13 @@ address = "100.105.75.9"
 name = "yoga11e"
 address = "100.115.56.43"
 
+[raspberry]
+animate = true            # animacje i nastroje malinki na stronie SYSTEM
+fps = 4                   # klatek/s animacji
+sleep_from = "23:00"      # od tej pory malinka zasypia ("" = nigdy)
+sleep_to = "06:00"
+poke = true               # dotkniecie malinki = podskok
+
 [power]
 idle_off_seconds = 0      # 0 = nie gas po bezczynnosci
 night_start = ""          # np. "23:00"
