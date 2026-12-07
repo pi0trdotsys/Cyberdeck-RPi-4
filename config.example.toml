@@ -1,0 +1,46 @@
+# ~/.config/dashboard/config.toml - wszystko opcjonalne, brakujace klucze = domyslne.
+# Zmiany wchodza po restarcie dashboardu (deploy.sh / install.sh robi to sam).
+
+[display]
+page_seconds = 6          # co ile sekund zmienia sie strona
+tick_seconds = 2          # co ile sekund odswiezaja sie dane
+auto_rotate_pause = 60    # pauza auto-rotate po recznym wyborze strony
+
+[thresholds]              # [zolty od, czerwony od]
+cpu = [70, 90]
+mem = [70, 90]
+swap = [30, 70]
+disk = [80, 95]
+temp = [65, 80]
+
+[mesh]
+discover = true           # wezly z `tailscale status --json`
+names = []                # np. ["pc", "yoga11e"] - tylko te, w tej kolejnosci
+max_nodes = 3             # ekran 60x20 miesci 3 wiersze
+hide_offline_days = 14    # nieobecne dluzej wezly znikaja z listy
+
+# Fallback, gdy `tailscale` nie odpowiada (adresy 100.x z `tailscale status`).
+[[mesh.static]]
+name = "pc"
+address = "100.99.31.61"
+
+[[mesh.static]]
+name = "orangepipc2"
+address = "100.105.75.9"
+
+[[mesh.static]]
+name = "yoga11e"
+address = "100.115.56.43"
+
+[raspberry]
+animate = true            # animacje i nastroje malinki na stronie SYSTEM
+fps = 4                   # klatek/s animacji
+sleep_from = "23:00"      # od tej pory malinka zasypia ("" = nigdy)
+sleep_to = "06:00"
+poke = true               # dotkniecie malinki = podskok
+
+[power]
+idle_off_seconds = 0      # 0 = nie gas po bezczynnosci
+night_start = ""          # np. "23:00"
+night_end = ""            # np. "07:00"
+night_idle_seconds = 30   # w oknie nocnym gasimy po tylu sekundach bez dotyku

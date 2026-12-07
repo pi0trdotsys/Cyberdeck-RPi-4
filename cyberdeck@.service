@@ -1,0 +1,34 @@
+# /etc/systemd/system/cyberdeck@.service
+# Tryb "kiosk": dashboard jako usluga systemd na tty1 - bez tmux i bez
+# autologinu. Restart=always stawia go z powrotem po crashu; dostep do dotyku
+# i framebuffera daja grupy input/video, wiec nie trzeba nic doinstalowywac.
+# Instancja = nazwa uzytkownika:  sudo systemctl enable --now cyberdeck@piotr
+# (tryb tmux z getty-override.conf i tryb kiosk wykluczaja sie - install.sh
+# dba o to, zeby aktywny byl tylko jeden.)
+
+[Unit]
+Description=Cyberdeck dashboard on tty1 (%i)
+After=systemd-user-sessions.service network-online.target
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+
+[Service]
+User=%i
+# tty: screen_fade pisze palete prosto do /dev/tty1 (krok wybudzania bez backlightu)
+SupplementaryGroups=input video tty
+Environment=TERM=linux
+WorkingDirectory=/home/%i/.config/dashboard
+ExecStart=/usr/bin/python3 /home/%i/.config/dashboard/dashboard.py
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=tty
+# Stderr do dziennika (journalctl -u cyberdeck@%i), nie na ekran.
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

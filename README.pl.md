@@ -68,6 +68,9 @@ ekranu logowania, bez żadnej warstwy graficznej.
 - Przepustowość sieci (up/down)
 - Sprawdzanie dostępności innych maszyn w sieci Tailscale na żywo
 - Tabela najbardziej obciążających procesów
+- Węzły mesh wykrywane automatycznie z Tailscale (ping, direct / relay, ostatnio widziany)
+- Alarmy sprzętowe: niedobór napięcia, throttling, system plików tylko do odczytu
+- Auto-wygaszanie po bezczynności i w nocy, restart po awarii, instalacja jedną komendą, zdalny deploy, podgląd na PC
 - Panele ze skrótami / szybkimi komendami / historią ostatnich komend
 - Autologin ograniczony do `tty1` - pozostałe wirtualne terminale (`Alt`+`F2`..`F6`) zostają nietknięte do normalnej pracy
 
@@ -95,28 +98,83 @@ ekranu logowania, bez żadnej warstwy graficznej.
 ## Instalacja
 
 ```bash
-sudo apt install -y python3-rich python3-psutil tmux figlet cmatrix curl
-
-mkdir -p ~/.config/dashboard ~/.config/tmux
-cp dashboard.py       ~/.config/dashboard/dashboard.py
-cp screen_fade.py     ~/.config/dashboard/screen_fade.py
-cp tmux.conf          ~/.config/tmux/tmux.conf
-cp boot.sh            ~/.config/tmux/boot.sh
-cp session.sh         ~/.config/tmux/session.sh
-chmod +x ~/.config/dashboard/dashboard.py ~/.config/tmux/*.sh
-echo "source-file ~/.config/tmux/tmux.conf" >> ~/.tmux.conf
-
-cat profile-snippet.sh >> ~/.bash_profile
-
-sudo mkdir -p /etc/systemd/system/getty@tty1.service.d
-sudo cp getty-override.conf /etc/systemd/system/getty@tty1.service.d/override.conf
-# najpierw popraw nazwę użytkownika wewnątrz getty-override.conf
-sudo systemctl daemon-reload
-sudo systemctl restart getty@tty1
+./install.sh                 # tryb tmux: autologin na tty1 + tmux (domyślny)
+./install.sh --mode kiosk    # dashboard jako usługa systemd, bez tmux
+./install.sh --no-apt        # pomiń instalację pakietów
 ```
 
-Zmień w `dashboard.py` zmienne z nazwami hostów Tailscale na te, jakie pokazuje `tailscale status`
-w Twojej własnej sieci (można wpisać nazwę z MagicDNS albo adres `100.x.y.z`).
+`install.sh` jest idempotentny - uruchamiaj go ponownie po każdym `git pull`. Instaluje pakiety,
+kopiuje pliki, dopisuje wpisy do profilu i `tmux.conf` tylko raz, dodaje Cię do grup `input` i
+`video` (potem zaloguj się ponownie) i nigdy nie nadpisuje Twojego `~/.config/dashboard/config.toml`.
+Uruchamiaj jako zwykły użytkownik, nie root; `sudo` jest wołane tam, gdzie trzeba.
+
+Tryb kiosk (`cyberdeck@.service`) uruchamia `dashboard.py` bezpośrednio na `tty1` pod systemd z
+`Restart=always` - bez sesji tmux i bez autologinu. Tryb tmux daje trwałą sesję, więc można otworzyć
+drugie okno (`Ctrl-b c`) do prawdziwej pracy. Tryby się wykluczają; `install.sh` przełącza je czysto.
+
+## Konfiguracja
+
+Wszystko jest opcjonalne; skopiuj [`config.example.toml`](config.example.toml) do
+`~/.config/dashboard/config.toml` (instalator robi to przy pierwszym uruchomieniu) i zmień tylko to,
+co potrzebne. Uszkodzony lub brakujący plik oznacza wartości domyślne, a klucz z błędnym typem jest
+ignorowany zamiast wywracać dashboard.
+
+| Sekcja | Co ustawia |
+|---|---|
+| `[display]` | odstępy zmiany strony i odświeżania, pauza auto-rotate po ręcznej zmianie strony |
+| `[thresholds]` | progi `[żółty, czerwony]` dla CPU, pamięci, swapu, dysku i temperatury |
+| `[mesh]` | odkrywanie węzłów, które pokazywać, statyczna lista awaryjna |
+| `[power]` | auto-wygaszanie po bezczynności i tryb nocny (niżej) |
+
+## Odkrywanie mesh
+
+Strona NET czyta węzły z `tailscale status --json` zamiast z ręcznej listy: pomija samą Pi, pokazuje
+najpierw węzły online, ukrywa te nieobecne dłużej niż `hide_offline_days` (dawno wyłączony stary
+`rpi` nie zajmuje wiersza), a przy każdym węźle online pokazuje ping i rodzaj połączenia - `direct`
+albo `relay <region>`, gdy ruch idzie przez DERP. Węzłów offline nie pingujemy (Tailscale już wie),
+a pokazujemy, jak dawno były widziane.
+
+- `names = ["pc", "yoga11e"]` zawęża listę do tych węzłów, w tej kolejności.
+- Gdy `tailscale` nie odpowiada, strona wraca do wpisów `[[mesh.static]]` i oznacza tytuł `static`;
+  hosty są wtedy pingowane po adresie `100.x.y.z`, więc MagicDNS nie jest potrzebny.
+- Domyślne wpisy statyczne: `pc` `100.99.31.61` (ThinkCentre M715q, dawniej `server`),
+  `orangepipc2` `100.105.75.9` i `yoga11e` `100.115.56.43`.
+
+## Alarmy sprzętowe
+
+Strona SYSTEM pokazuje baner alarmu (i czerwoną zakładkę) dla stanów, które wyglądają jak awaria
+softu, a nią nie są:
+
+- `UNDERVOLT`, `THROTTLED`, `FREQCAP`, `TEMPLIMIT` - bieżące flagi firmware'u Pi (`get_throttled`
+  z sysfs, `vcgencmd` jako zapas). Typowa przyczyna: słaby zasilacz.
+- `RO-FS` - system plików root przeszedł w tryb tylko do odczytu, zwykle przez błędy karty SD.
+- Zdarzenia z okresu od startu, które już nie trwają, są żółtą notką `since boot: UV THR`, a nie alarmem.
+
+Razem z alarmami temperatury, dysku i Dockera każdy problem daje czerwoną zakładkę.
+
+## Malinka
+
+Malinka na stronie SYSTEM jest wskaźnikiem stanu, a nie tylko ozdobą. Przerysowuje się ok. czterech
+razy na sekundę (tylko sprite - dane nadal są próbkowane co tick) i reaguje na:
+
+| Sytuacja | Co robi |
+|---|---|
+| Obciążenie CPU | liście "oddychają" - wolno w spoczynku, szybciej od 40%, żółkną od 80% |
+| Temperatura od progu ostrzegawczego | po boku spływają krople potu; od progu krytycznego dwie krople, drży, a owoc miga czerwono-żółto |
+| Niedobór napięcia | pestki migoczą jak żarówka na słabym zasilaczu, co szósta klatka pełne zgaszenie |
+| System plików tylko do odczytu | przez owoc biegnie pęknięcie |
+| Wszystkie węzły mesh offline | blednie i pojawia się migające `?` |
+| Kontener `SICK` / `EXIT` | prawy bok jest nadgryziony |
+| Ruch sieciowy | z prawej odpadają pestki, im większy ruch, tym więcej |
+| Noc (`sleep_from`..`sleep_to`) | zasypia: liście opadają, oczy się zamykają, unoszą się `z z Z` - chyba że coś z powyższych jest nie tak |
+| Dotyk | dotknięcie malinki daje podskok i mrugnięcie |
+
+Dotknięcie malinki **nie** zmienia strony (leży w prawej trzeciej części ekranu); żeby zmienić
+stronę, dotknij gdziekolwiek indziej w tej części albo przesuń palcem. Sekcja `[raspberry]` w
+`config.toml` wyłącza animacje (`animate = false` zostawia tylko kolory liści), zmienia `fps`, okno
+snu i podskok. Wszystko używa znaków bezpiecznych dla CP437; krople potu to jedyny cyjan na ekranie.
+
+## Dotyk: strony i wygaszanie
 
 Dotknięcie ekranu gasi go (animacja gasnącej lampy CRT; podświetlenie jest przygaszane, jeśli
 sprzęt udostępnia `/sys/class/backlight`), kolejne dotknięcie wybudza - pierwsze dotknięcie
@@ -128,8 +186,39 @@ Po ręcznym wyborze auto-rotate pauzuje na minutę. Gdy osie dotyku są zamienio
 `SCREEN_FADE_TAP_AXIS=y`, a przy odwróconej osi `SCREEN_FADE_TAP_INVERT=1`. Kalibracja:
 `python3 screen_fade.py --tap-test` pokazuje strefę i współrzędne dotknięcia.
 
-Konfiguracja ekranu SPI i przeprojektowanie na kompaktowy layout są otwartymi zadaniami - nie są
-jeszcze objęte powyższymi krokami instalacji.
+Na ekranach bez sterowanego podświetlenia (typowe SPI) wybudzenie jest mimo to płynne: paleta 16
+kolorów konsoli jest ustawiana na czerń, dashboard rysuje pierwszą klatkę, a kolory narastają
+z powrotem (~0,6 s). Zapis idzie prosto do `/dev/tty1`, więc tmux nie przeszkadza; konsolę można
+zmienić przez `SCREEN_FADE_TTY`. Paleta jest zawsze przywracana przy wyjściu.
+
+Auto-wygaszanie: przy `[power] idle_off_seconds = 300` ekran gaśnie (tak samo jak po dotyku) po pięciu minutach bez
+dotyku. `night_start = "23:00"`, `night_end = "07:00"` wyznaczają okno nocne, w którym gaśnie już po
+`night_idle_seconds` (okno może przechodzić przez północ). Każde dotknięcie budzi ekran i od niego
+liczy się czas od nowa.
+
+## Niezawodność
+
+- **Restart po awarii.** W trybie tmux dashboard działa pod `run-dashboard.sh`: po crashu wstaje po
+  2 s (po 30 s, jeśli ginie co chwilę), a ślady wyjątków trafiają do
+  `~/.local/state/cyberdeck/crash.log` (log sam się przycina), nie na ekran, gdzie zepsułyby
+  rysowanie. Czyste wyjście (Ctrl-C) zostawia powłokę. W trybie kiosk robi to systemd; logi:
+  `journalctl -u cyberdeck@<user>`.
+- **Zdalny deploy** z komputera, np. przez Tailscale:
+
+  ```bash
+  ./deploy.sh user@pi-host         # albo: CYBERDECK_HOST=user@pi-host ./deploy.sh
+  ./deploy.sh --dry-run user@pi-host
+  ```
+
+  Kopiuje pliki, uruchamia `py_compile` **na Pi** i dopiero potem restartuje dashboard, więc błąd
+  składni nigdy nie zamieni działającego ekranu w pętlę crashy. `config.toml` nie jest wysyłany -
+  należy do urządzenia.
+- **Podgląd bez Pi.** `python preview.py` renderuje strony w tym samym budżecie 60x20 co ekran SPI
+  (`--page net`, `--svg shot` dla plików SVG), na prawdziwych danych maszyny, na której go uruchamiasz.
+  Przydatne do sprawdzenia layoutu przed deployem.
+
+Konfiguracja ekranu SPI (sterownik wyświetlacza, kalibracja dotyku) jest otwartym zadaniem - nie
+jest jeszcze objęta przez `install.sh`.
 
 ## Architektura
 

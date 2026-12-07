@@ -12,7 +12,7 @@ import dashboard as dash
 
 
 @pytest.fixture(autouse=True)
-def clean_host_cache():
+def clean_host_cache(isolate_environment):   # stuby srodowiska: tests/conftest.py
     dash._host_check_cache.clear()
     dash._page_problems.clear()
     yield
@@ -392,3 +392,83 @@ def test_apply_reticle_marks_cell_on_content_row():
 def test_apply_reticle_ignores_non_text_rows():
     rows = [Rule()] * dash.CONTENT_ROWS
     assert dash.apply_reticle(rows, 10, 5) == rows
+
+
+# ── mesh z tailscale i alarmy sprzetowe na stronach ─────────────────────────
+def _plain(rows):
+    out = []
+    for row in rows:
+        out.append(row.plain if isinstance(row, Text) else "")
+    return "\n".join(out)
+
+
+def test_mesh_row_skips_ping_for_offline_nodes(monkeypatch):
+    def boom(host):
+        raise AssertionError("offline nie jest pingowany")
+
+    monkeypatch.setattr(dash, "check_host", boom)
+    node = dash.meshlib.Node("yoga11e", "100.115.56.43", False, False, "", 3.2)
+    assert dash.mesh_row(node) == ("yoga11e", "100.115.56.43", "offline 3d", "bold red")
+
+
+def test_mesh_row_adds_connection_kind(monkeypatch):
+    monkeypatch.setattr(dash, "check_host", lambda host: ("online 13ms", "green"))
+    node = dash.meshlib.Node
+    assert dash.mesh_row(node("a", "100.1.1.1", True, True, "", None))[2] == "online 13ms direct"
+    assert dash.mesh_row(node("a", "100.1.1.1", True, False, "waw", None))[2] == "online 13ms relay waw"
+    assert dash.mesh_row(node("a", "100.1.1.1", None, False, "", None))[2] == "online 13ms"
+
+
+def test_page_net_shows_discovered_nodes_and_flags_all_offline(monkeypatch):
+    Node = dash.meshlib.Node
+    monkeypatch.setattr(dash, "get_local_ip", lambda: "192.168.1.5")
+    monkeypatch.setattr(dash, "get_tailscale_ip", lambda: "100.64.0.1")
+    monkeypatch.setattr(dash, "check_host", lambda host: ("online 9ms", "green"))
+    monkeypatch.setattr(dash.meshlib, "get_nodes", lambda cfg: (
+        [Node("alpha", "100.0.0.1", True, True, "", None)], "tailscale"))
+    rows = dash.page_net()
+    assert len(rows) == dash.CONTENT_ROWS
+    assert "alpha" in _plain(rows) and "static" not in _plain(rows)
+    assert dash._page_problems[2] == []
+
+    monkeypatch.setattr(dash.meshlib, "get_nodes", lambda cfg: (
+        [Node("alpha", "100.0.0.1", False, False, "", 1.0)], "static"))
+    rows = dash.page_net()
+    assert "static" in _plain(rows) and "offline 1d" in _plain(rows)
+    assert dash._page_problems[2] == ["MESH"]
+
+
+def test_page_system_surfaces_hardware_alerts_and_notes(monkeypatch):
+    monkeypatch.setattr(dash.health, "collect", lambda: (["UNDERVOLT", "RO-FS"], []))
+    rows = dash.page_system()
+    assert len(rows) == dash.CONTENT_ROWS
+    assert "UNDERVOLT" in _plain(rows) and "RO-FS" in _plain(rows)
+    assert dash._page_problems[0][-2:] == ["UNDERVOLT", "RO-FS"]
+
+    monkeypatch.setattr(dash.health, "collect", lambda: ([], ["UV", "THR"]))
+    rows = dash.page_system()
+    assert "since boot: UV THR" in _plain(rows)
+    assert not any(a in ("UV", "THR") for a in dash._page_problems[0])   # to nie alarm
+
+
+def test_thresholds_come_from_config():
+    assert dash.THRESHOLDS["cpu"] == tuple(dash.CFG["thresholds"]["cpu"])
+
+
+def test_mesh_rows_fit_content_width_without_truncation(monkeypatch):
+    Node = dash.meshlib.Node
+    monkeypatch.setattr(dash, "check_host", lambda host: ("online 123ms", "green"))
+    monkeypatch.setattr(dash.meshlib, "get_nodes", lambda cfg: (
+        [Node("orangepipc2", "100.105.75.9", True, False, "waw", None)], "tailscale"))
+    plain = _plain(dash.page_net())
+    assert "online 123ms relay waw" in plain                      # najdluzszy tekst, nic nie obciete
+    assert all(len(line) <= dash.CONTENT_WIDTH for line in plain.splitlines())
+
+
+def test_check_host_parses_windows_and_linux_ping_output(monkeypatch):
+    for output, expected in (("Reply from 1.2.3.4: bytes=32 time=64ms TTL=63", "online 64ms"),
+                             ("Reply from 1.2.3.4: bytes=32 time<1ms TTL=128", "online 1ms"),
+                             (PING_OK, "online 13ms")):
+        dash._host_check_cache.clear()
+        monkeypatch.setattr(dash, "run", lambda cmd, out=output: out)
+        assert dash.check_host("x")[0] == expected

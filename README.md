@@ -68,6 +68,9 @@ prompt, no graphical stack.
 - Per-core CPU load, memory/swap/disk bars - all threshold-colored (green → yellow → red)
 - Network throughput (up/down)
 - Live reachability check for other machines on the Tailscale mesh
+- Mesh nodes discovered automatically from Tailscale (ping, direct / relay, last seen)
+- Hardware alerts: undervoltage, throttling, read-only filesystem
+- Idle / night auto-off, crash recovery, one-command install and remote deploy, PC preview
 - Top processes table
 - Shortcuts / quick-commands / recent-commands reference panels
 - Autologin scoped to `tty1` - other virtual terminals (`Alt`+`F2`..`F6`) stay untouched for normal work
@@ -96,28 +99,85 @@ prompt, no graphical stack.
 ## Getting started
 
 ```bash
-sudo apt install -y python3-rich python3-psutil tmux figlet cmatrix curl
-
-mkdir -p ~/.config/dashboard ~/.config/tmux
-cp dashboard.py       ~/.config/dashboard/dashboard.py
-cp screen_fade.py     ~/.config/dashboard/screen_fade.py
-cp tmux.conf          ~/.config/tmux/tmux.conf
-cp boot.sh            ~/.config/tmux/boot.sh
-cp session.sh         ~/.config/tmux/session.sh
-chmod +x ~/.config/dashboard/dashboard.py ~/.config/tmux/*.sh
-echo "source-file ~/.config/tmux/tmux.conf" >> ~/.tmux.conf
-
-cat profile-snippet.sh >> ~/.bash_profile
-
-sudo mkdir -p /etc/systemd/system/getty@tty1.service.d
-sudo cp getty-override.conf /etc/systemd/system/getty@tty1.service.d/override.conf
-# edit the username inside getty-override.conf first
-sudo systemctl daemon-reload
-sudo systemctl restart getty@tty1
+./install.sh                 # tmux mode: autologin on tty1 + tmux (default)
+./install.sh --mode kiosk    # dashboard as a systemd service, no tmux
+./install.sh --no-apt        # skip package installation
 ```
 
-Edit `dashboard.py` to point the Tailscale host variables at whatever hostnames show up in
-`tailscale status` for your own mesh (a MagicDNS name or the `100.x.y.z` address works).
+`install.sh` is idempotent - run it again after every `git pull`. It installs the packages, copies
+the files, adds the profile / `tmux.conf` entries only once, adds you to the `input` and `video`
+groups (log in again afterwards) and never overwrites your `~/.config/dashboard/config.toml`.
+Run it as your normal user, not root; it calls `sudo` where needed.
+
+Kiosk mode (`cyberdeck@.service`) runs `dashboard.py` directly on `tty1` under systemd with
+`Restart=always` - no tmux session and no autologin. Tmux mode keeps a persistent session, so you
+can open a second window (`Ctrl-b c`) for real work. The two modes exclude each other;
+`install.sh` switches cleanly between them.
+
+## Configuration
+
+Everything is optional; copy [`config.example.toml`](config.example.toml) to
+`~/.config/dashboard/config.toml` (the installer does it on first run) and change only what you
+need. A broken or missing file falls back to defaults, and a wrongly typed key is ignored rather
+than crashing the dashboard.
+
+| Section | What it controls |
+|---|---|
+| `[display]` | page / refresh intervals, auto-rotate pause after a manual page change |
+| `[thresholds]` | `[yellow, red]` limits for CPU, memory, swap, disk and temperature |
+| `[mesh]` | node discovery, which nodes to show, static fallback list |
+| `[power]` | idle auto-off and night mode (see below) |
+
+## Mesh discovery
+
+The NET page reads the nodes from `tailscale status --json` instead of a hand-written list: it
+skips the Pi itself, shows online nodes first, hides nodes that have been gone for more than
+`hide_offline_days` (a long-dead old `rpi` doesn't take a row), and for each online node shows the
+ping plus the connection type - `direct`, or `relay <region>` when traffic goes through DERP.
+Offline nodes aren't pinged (Tailscale already knows) and show how long ago they were last seen.
+
+- `names = ["pc", "yoga11e"]` pins the list to those nodes, in that order.
+- If `tailscale` doesn't answer, the page falls back to the `[[mesh.static]]` entries and marks the
+  title `static`; hosts are then pinged by their `100.x.y.z` address, so MagicDNS isn't needed.
+- The default static entries are `pc` `100.99.31.61` (ThinkCentre M715q, formerly `server`),
+  `orangepipc2` `100.105.75.9` and `yoga11e` `100.115.56.43`.
+
+## Hardware alerts
+
+The SYSTEM page raises an alert banner (and marks the tab red) for conditions that look like a
+software fault but aren't:
+
+- `UNDERVOLT`, `THROTTLED`, `FREQCAP`, `TEMPLIMIT` - live flags from the Pi firmware
+  (`get_throttled`, read from sysfs, `vcgencmd` as a fallback). Typical cause: a weak power supply.
+- `RO-FS` - the root filesystem has been remounted read-only, the usual result of SD card errors.
+- Events that happened since boot but aren't active any more show as a yellow
+  `since boot: UV THR` note instead of an alarm.
+
+Together with the existing temperature, disk and Docker alerts, anything wrong gets a red tab.
+
+## The raspberry
+
+The raspberry on the SYSTEM page is a status indicator, not just decoration. It redraws about four
+times a second (only the sprite - the data is still sampled every tick) and reacts to:
+
+| Situation | What it does |
+|---|---|
+| CPU load | leaves "breathe" - slowly when idle, faster from 40%, yellow from 80% |
+| Temperature from the warn threshold | sweat drops run down its side; from the hot threshold two drops, it shakes and the fruit blinks red/yellow |
+| Undervoltage | the seeds flicker like a bad bulb, with a full blackout every sixth frame |
+| Read-only filesystem | a crack runs down the fruit |
+| All mesh nodes offline | it fades and a blinking `?` appears |
+| Container `SICK` / `EXIT` | the right side is bitten off |
+| Network traffic | seeds fall off the right side, more of them the busier the link |
+| Night (`sleep_from`..`sleep_to`) | it falls asleep: leaves droop, eyes close, `z z Z` float up - unless something above is wrong |
+| Touch | tapping the raspberry makes it jump and wink |
+
+Tapping the raspberry does **not** flip the page (it sits in the right-hand third of the screen);
+tap anywhere else in that third, or swipe, to change page. `[raspberry]` in `config.toml` switches
+the animations off (`animate = false` keeps only the leaf colours), changes `fps`, the sleep window
+and the poke. Everything uses CP437-safe glyphs; the sweat is the only cyan on screen.
+
+## Touch: pages and screen off
 
 Touching the screen turns it off (a CRT power-off animation; the backlight is dimmed when the
 hardware exposes `/sys/class/backlight`), the next touch wakes it - the first touch of a blank
@@ -129,8 +189,39 @@ for a minute. If the touch axes are swapped use `SCREEN_FADE_TAP_AXIS=y`, and fo
 axis `SCREEN_FADE_TAP_INVERT=1`. Calibration: `python3 screen_fade.py --tap-test` prints the
 zone and coordinates of each touch.
 
-SPI screen setup and the compact-layout redesign are tracked as open work - not covered by the
-install steps above yet.
+On panels without a controllable backlight (typical SPI screens) the wake-up is smooth anyway: the
+console's 16-colour palette is set to black, the dashboard draws its first frame, and the colours
+then ramp back up (~0.6 s). It is written straight to `/dev/tty1`, so tmux doesn't interfere; the
+console can be overridden with `SCREEN_FADE_TTY`. The palette is always restored on exit.
+
+Auto-off: with `[power] idle_off_seconds = 300` the screen turns off (same animation as a tap) after five minutes without a
+touch. `night_start = "23:00"`, `night_end = "07:00"` define a night window where it turns off after
+only `night_idle_seconds` (windows may cross midnight). Any touch wakes it, and the timer starts
+again from that touch.
+
+## Reliability
+
+- **Crash recovery.** In tmux mode the dashboard runs under `run-dashboard.sh`: after a crash it
+  restarts after 2 s (30 s if it keeps dying within seconds), and tracebacks go to
+  `~/.local/state/cyberdeck/crash.log` (trimmed automatically) instead of the screen, where they
+  would wreck the display. Quitting cleanly (Ctrl-C) drops you to a shell. In kiosk mode systemd does
+  the same; use `journalctl -u cyberdeck@<user>`.
+- **Remote deploy** from your PC, e.g. over Tailscale:
+
+  ```bash
+  ./deploy.sh user@pi-host         # or: CYBERDECK_HOST=user@pi-host ./deploy.sh
+  ./deploy.sh --dry-run user@pi-host
+  ```
+
+  It copies the files, runs `py_compile` **on the Pi** and only then restarts the dashboard, so a
+  syntax error never replaces a working screen with a crash loop. `config.toml` is not sent - it
+  belongs to the device.
+- **Preview without a Pi.** `python preview.py` renders the pages at the same 60x20 budget as the
+  SPI screen (`--page net`, `--svg shot` for SVG files), using real data from the machine you run
+  it on. Handy for checking layout changes before deploying.
+
+SPI screen setup (display driver, touch calibration) is tracked as open work - not covered by
+`install.sh` yet.
 
 ## Architecture
 
