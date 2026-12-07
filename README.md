@@ -136,10 +136,10 @@ skips the Pi itself, shows online nodes first, hides nodes that have been gone f
 ping plus the connection type - `direct`, or `relay <region>` when traffic goes through DERP.
 Offline nodes aren't pinged (Tailscale already knows) and show how long ago they were last seen.
 
-- `names = ["pc", "yoga11e"]` pins the list to those nodes, in that order.
+- `names = ["server", "yoga11e"]` pins the list to those nodes, in that order.
 - If `tailscale` doesn't answer, the page falls back to the `[[mesh.static]]` entries and marks the
   title `static`; hosts are then pinged by their `100.x.y.z` address, so MagicDNS isn't needed.
-- The default static entries are `pc` `100.99.31.61` (ThinkCentre M715q, formerly `server`),
+- The default static entries are `server` `100.99.31.61` (ThinkCentre M715q),
   `orangepipc2` `100.105.75.9` and `yoga11e` `100.115.56.43`.
 
 ## Hardware alerts
@@ -228,9 +228,9 @@ SPI screen setup (display driver, touch calibration) is tracked as open work - n
 `contrib/copyparty/` runs [copyparty](https://github.com/9001/copyparty) in Docker: move photos
 between phone and laptop over the tailnet - browser, resumable uploads and WebDAV, no cloud.
 Built for an SD card and 2 GB of RAM: the drop folder and the index are **tmpfs** (no SD writes),
-files expire after 48 h, the volume is capped at 320 MiB, and it listens on the Tailscale IP only,
+files expire after 48 h, the volume is capped at 320 MiB, and it is reachable only inside Tailscale as `piterdrop` (http://piterdrop:3923),
 behind a password. After a reboot the drop is empty by design. See the header of
-`contrib/copyparty/docker-compose.yml` for the three setup commands.
+`contrib/copyparty/docker-compose.yml` for the setup steps.
 
 ## Architecture
 
@@ -243,7 +243,7 @@ behind a password. After a reboot the drop is empty by design. See the header of
              |
       Tailscale mesh
      /       |        \
- pc   orangepipc2  yoga11e
+ server   orangepipc2  yoga11e
 (ThinkCentre)
 ```
 

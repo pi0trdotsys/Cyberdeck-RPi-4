@@ -29,9 +29,15 @@ def conf():
     return (DIR / "cfg" / "copyparty.conf.example").read_text(encoding="utf-8")
 
 
-def test_listens_only_on_tailscale_ip(compose):
-    for port in compose["ports"]:
-        assert port.startswith("${TS_IP"), port
+def test_no_published_ports_and_shares_tailscale_netns(compose):
+    assert "ports" not in compose
+    assert compose["network_mode"] == "service:piterdrop-ts"
+
+
+def test_sidecar_is_named_piterdrop():
+    svc = yaml.safe_load((DIR / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["piterdrop-ts"]
+    assert svc["environment"]["TS_HOSTNAME"] == "piterdrop"
+    assert "tskey" not in str(svc)
 
 
 def test_share_and_index_live_in_ram(compose):

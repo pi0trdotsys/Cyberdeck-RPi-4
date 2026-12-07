@@ -8,25 +8,54 @@
 #   * po restarcie kontenera lub Pi wymiana jest pusta - to zamierzone.
 #     Co ma przetrwac, zdejmij z Pi od razu albo wlacz opcjonalny wolumen `keep` (nizej).
 #
-# Slucha WYLACZNIE na adresie Tailscale Pi (nie na 0.0.0.0).
+# Strona "piterdrop": kontener Tailscale (sidecar) dolacza do tailnetu jako osobny wezel
+# `piterdrop`, a copyparty dzieli z nim siec. Nic nie jest publikowane na portach Pi
+# ani do internetu - strona istnieje tylko wewnatrz Tailscale. Nazwa `rpi` Pi sie nie zmienia.
 #
-# Start (raz skopiuj konfiguracje i ustaw haslo):
-#   cp cfg/copyparty.conf.example cfg/copyparty.conf
-#   sed -i "s/CHANGE-ME/$(openssl rand -base64 18 | tr -d '/+=')/" cfg/copyparty.conf
-#   export TS_IP=$(tailscale ip -4)
-#   docker compose up -d
-# Panel: http://$TS_IP:3923   (uzytkownik `piotr`, haslo z cfg/copyparty.conf)
-# WebDAV: http://$TS_IP:3923/  (np. rclone / Finder / Eksplorator, te same dane logowania)
+# Start (raz):
+#   1. W panelu Tailscale (Settings -> Keys) wygeneruj klucz uwierzytelniajacy
+#      (reusable, najlepiej z tagiem) i podaj go TYLKO w srodowisku, nie w pliku.
+#   2. cp cfg/copyparty.conf.example cfg/copyparty.conf
+#      sed -i "s/CHANGE-ME/$(openssl rand -base64 18 | tr -d '/+=')/" cfg/copyparty.conf
+#   3. export TS_AUTHKEY=tskey-auth-...
+#      docker compose up -d
+# Strona: http://piterdrop:3923  (uzytkownik `piotr`, haslo z cfg/copyparty.conf)
+# WebDAV: ten sam adres (rclone / Finder / Eksplorator). Klucz jest potrzebny tylko
+# przy pierwszym starcie; stan wezla zostaje w ./data/tailscale.
 
 services:
+  piterdrop-ts:
+    image: tailscale/tailscale:stable
+    container_name: piterdrop-ts
+    hostname: piterdrop
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: piterdrop
+      TS_AUTHKEY: "${TS_AUTHKEY:-}"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - ./data/tailscale:/var/lib/tailscale
+    mem_limit: 64m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   copyparty:
     # `im` = copyparty + miniatury zdjec (Pillow). `ac` dorzuca ffmpeg - zbedne i ciezsze.
     image: copyparty/im:latest
     container_name: copyparty
     user: "1000:1000"
     restart: unless-stopped
-    ports:
-      - "${TS_IP:?ustaw TS_IP=$(tailscale ip -4)}:3923:3923/tcp"
+    network_mode: service:piterdrop-ts   # wspolna siec = adres wezla piterdrop
+    depends_on:
+      - piterdrop-ts
     volumes:
       - ./cfg:/cfg:ro               # tylko do odczytu - serwer nie zapisuje nic na SD
       # Opcjonalnie: trwaly wolumen na karcie SD (odkomentuj tez [/keep] w copyparty.conf):

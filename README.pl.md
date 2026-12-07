@@ -134,10 +134,10 @@ najpierw węzły online, ukrywa te nieobecne dłużej niż `hide_offline_days` (
 albo `relay <region>`, gdy ruch idzie przez DERP. Węzłów offline nie pingujemy (Tailscale już wie),
 a pokazujemy, jak dawno były widziane.
 
-- `names = ["pc", "yoga11e"]` zawęża listę do tych węzłów, w tej kolejności.
+- `names = ["server", "yoga11e"]` zawęża listę do tych węzłów, w tej kolejności.
 - Gdy `tailscale` nie odpowiada, strona wraca do wpisów `[[mesh.static]]` i oznacza tytuł `static`;
   hosty są wtedy pingowane po adresie `100.x.y.z`, więc MagicDNS nie jest potrzebny.
-- Domyślne wpisy statyczne: `pc` `100.99.31.61` (ThinkCentre M715q, dawniej `server`),
+- Domyślne wpisy statyczne: `server` `100.99.31.61` (ThinkCentre M715q),
   `orangepipc2` `100.105.75.9` i `yoga11e` `100.115.56.43`.
 
 ## Alarmy sprzętowe
@@ -225,8 +225,8 @@ jest jeszcze objęta przez `install.sh`.
 `contrib/copyparty/` uruchamia w Dockerze [copyparty](https://github.com/9001/copyparty):
 przerzucasz zdjęcia z telefonu na laptopa przez tailnet - przeglądarka, wznawiane wysyłanie
 i WebDAV, bez chmury. Zrobione pod kartę SD i 2 GB RAM-u: katalog wymiany i indeks to **tmpfs**
-(zero zapisów na SD), pliki znikają po 48 h, wolumen ma limit 320 MiB, a serwer słucha tylko na
-adresie Tailscale i wymaga hasła. Po restarcie Pi wymiana jest pusta - tak ma być. Trzy komendy
+(zero zapisów na SD), pliki znikają po 48 h, wolumen ma limit 320 MiB, a serwer jest dostępny tylko w Tailscale jako `piterdrop` (http://piterdrop:3923) i wymaga
+hasła. Po restarcie Pi wymiana jest pusta - tak ma być. Komendy
 startowe są w nagłówku `contrib/copyparty/docker-compose.yml`.
 
 ## Architektura
@@ -240,7 +240,7 @@ startowe są w nagłówku `contrib/copyparty/docker-compose.yml`.
              |
        sieć Tailscale
      /       |        \
- pc   orangepipc2  yoga11e
+ server   orangepipc2  yoga11e
 (ThinkCentre)
 ```
 
