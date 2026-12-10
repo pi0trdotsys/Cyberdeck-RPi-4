@@ -45,6 +45,30 @@ DEFAULTS = {
         "sleep_to": "06:00",
         "poke": True,               # dotkniecie malinki = podskok
     },
+    "piterdrop": {                  # strona DROP: skrzynka PiterDrop (copyparty w Dockerze)
+        "enabled": True,            # False = bez strony DROP i bez alarmu zapelnienia
+        "container": "copyparty",   # nazwa kontenera (docker exec, bez hasla)
+        "path": "/w/drop",          # katalog wymiany W kontenerze
+        "capacity_mb": 640,         # limit wolumenu (vmaxb w copyparty.conf)
+        "lifetime_hours": 36,       # czas zycia plikow (lifetime w copyparty.conf)
+        "node": "pa",               # wezel Tailscale PiterDropa (ping)
+        "warn_pct": 90,             # alarm DROP od tego zapelnienia
+    },
+    "history": {
+        "interval_seconds": 180,    # jedna kolumna wykresu TREND = srednia z tylu sekund (52 kol. ~ 2,6 h)
+    },
+    "store": {
+        "sd_warn_mb_per_hour": 300, # alarm SDW, gdy zapisy na karte SD przekrocza tyle MB/h
+    },
+    "notify": {                     # powiadomienia o alertach poza ekranem (ntfy)
+        "enabled": False,
+        "url": "http://localhost:8081",  # ntfy z docker-compose.travel.yml
+        "topic": "cyberdeck",
+        "token": "",                # opcjonalny token Bearer
+        "confirm_ticks": 3,         # alert musi trwac tyle ticków, zanim zadzwoni
+        "clear_ticks": 3,           # i tyle ticków nieobecnosci, zanim ogłosimy "wrocilo do normy"
+        "cooldown_minutes": 15,     # minimalny odstep miedzy powiadomieniami o tym samym alercie
+    },
     "power": {
         "idle_off_seconds": 0,      # 0 = nie gas po bezczynnosci
         "night_start": "",          # np. "23:00" - w tym oknie gasimy szybciej

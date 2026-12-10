@@ -44,3 +44,28 @@ idle_off_seconds = 0      # 0 = nie gas po bezczynnosci
 night_start = ""          # np. "23:00"
 night_end = ""            # np. "07:00"
 night_idle_seconds = 30   # w oknie nocnym gasimy po tylu sekundach bez dotyku
+
+[piterdrop]
+enabled = true            # false = bez strony DROP i bez alarmu zapelnienia
+container = "copyparty"   # kontener z PiterDropem (docker exec, bez hasla)
+path = "/w/drop"          # katalog wymiany w kontenerze
+capacity_mb = 640         # limit wolumenu (vmaxb w copyparty.conf)
+lifetime_hours = 36       # czas zycia plikow (lifetime w copyparty.conf)
+node = "pa"               # wezel Tailscale PiterDropa (ping)
+warn_pct = 90             # alarm DROP od tego zapelnienia
+
+[history]
+interval_seconds = 180    # kolumna wykresu TREND = srednia z tylu sekund (52 kolumny ~ 2,6 h)
+
+[store]
+sd_warn_mb_per_hour = 300 # alarm SDW, gdy zapisy na SD przekrocza tyle MB/h
+
+[notify]
+enabled = false           # powiadomienia o alertach poza ekranem (ntfy)
+url = "http://localhost:8081"  # serwer ntfy (docker-compose.travel.yml)
+topic = "cyberdeck"
+token = ""                # opcjonalny token Bearer
+confirm_ticks = 3         # alert musi trwac tyle ticków (po tick_seconds), zanim zadzwoni
+clear_ticks = 3           # tyle ticków bez alertu = "wrocilo do normy"
+cooldown_minutes = 15     # min. odstep miedzy powiadomieniami o tym samym alercie
+

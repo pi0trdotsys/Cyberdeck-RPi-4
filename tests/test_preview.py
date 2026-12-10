@@ -1,5 +1,7 @@
 """Testy preview.py - podglad stron bez Raspberry Pi."""
 
+import re
+
 import pytest
 
 import dashboard
@@ -25,9 +27,10 @@ def test_resolve_page_by_name_and_number():
 def test_every_page_renders_exactly_on_screen_budget():
     for idx in range(len(dashboard.PAGES)):
         console = preview.render(idx, record=False)
-        lines = console.file.getvalue().replace("\x1b", "").splitlines()
+        text = re.sub(r"\x1b\[[0-9;]*m", "", console.file.getvalue())   # bez kodow kolorow
+        lines = text.splitlines()
         assert len(lines) == preview.HEIGHT          # nic nie zawija sie i nie ucieka
-        assert all(len(line) <= 200 for line in lines)
+        assert all(len(line) <= preview.WIDTH for line in lines)
 
 
 def test_export_svg_and_cli(tmp_path, capsys):

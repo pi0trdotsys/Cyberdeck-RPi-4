@@ -62,11 +62,15 @@ ekranu logowania, bez żadnej warstwy graficznej.
 
 ## Zrzuty ekranu
 
-Trzy strony dashboardu w budżecie 60x20 ekranu SPI (renderowane z kodu na danych demo; `docs/screenshots/make_screenshots.py`).
+Sześć stron dashboardu w budżecie 60x20 ekranu SPI (renderowane z kodu na danych demo; `docs/screenshots/make_screenshots.py`).
 
 | SYSTEM | DOCKER | NET |
 |---|---|---|
 | ![SYSTEM](docs/screenshots/dashboard-system.png) | ![DOCKER](docs/screenshots/dashboard-docker.png) | ![NET](docs/screenshots/dashboard-net.png) |
+
+| DROP | TREND | STORE |
+|---|---|---|
+| ![DROP](docs/screenshots/dashboard-drop.png) | ![TREND](docs/screenshots/dashboard-trend.png) | ![STORE](docs/screenshots/dashboard-store.png) |
 
 ## Funkcje
 
@@ -78,6 +82,10 @@ Trzy strony dashboardu w budżecie 60x20 ekranu SPI (renderowane z kodu na danyc
 - Tabela najbardziej obciążających procesów
 - Węzły mesh wykrywane automatycznie z Tailscale (ping, direct / relay, ostatnio widziany)
 - Alarmy sprzętowe: niedobór napięcia, throttling, system plików tylko do odczytu
+- Strona **DROP**: skrzynka PiterDrop (pliki, zajęte / limit, najstarszy plik i kiedy wygaśnie, ping węzła `pa`)
+- Strona **TREND**: temperatura / CPU / pamięć z ostatnich ~2,6 h (tylko w RAM, bez zapisów na SD)
+- Strona **STORE**: ilość zapisów na kartę SD (od startu i MB/h), dysk, RAM, tmpfs wymiany; alarm `SDW` przy intensywnych zapisach, `DROP` gdy skrzynka jest prawie pełna
+- Alerty na telefon przez [ntfy](https://ntfy.sh) (opcjonalnie, z filtrem szumu, zobacz [Powiadomienia](#powiadomienia-ntfy))
 - Auto-wygaszanie po bezczynności i w nocy, restart po awarii, instalacja jedną komendą, zdalny deploy, podgląd na PC
 - Panele ze skrótami / szybkimi komendami / historią ostatnich komend
 - Autologin ograniczony do `tty1` - pozostałe wirtualne terminale (`Alt`+`F2`..`F6`) zostają nietknięte do normalnej pracy
@@ -133,6 +141,28 @@ ignorowany zamiast wywracać dashboard.
 | `[thresholds]` | progi `[żółty, czerwony]` dla CPU, pamięci, swapu, dysku i temperatury |
 | `[mesh]` | odkrywanie węzłów, które pokazywać, statyczna lista awaryjna |
 | `[power]` | auto-wygaszanie po bezczynności i tryb nocny (niżej) |
+| `[piterdrop]` | strona DROP: kontener, katalog wymiany, limit / czas życia, węzeł, próg ostrzeżenia (`enabled = false` ukrywa stronę) |
+| `[history]` | rozdzielczość wykresu TREND (`interval_seconds` na kolumnę) |
+| `[store]` | próg alarmu zapisów na SD (`sd_warn_mb_per_hour`) |
+| `[notify]` | powiadomienia push ntfy (domyślnie wyłączone) |
+
+## Powiadomienia (ntfy)
+
+Ekran przydaje się tylko wtedy, gdy stoisz obok, więc dashboard potrafi wysyłać alerty na telefon
+przez [ntfy](https://ntfy.sh) (compose podróżny uruchamia serwer na porcie 8081):
+
+```toml
+[notify]
+enabled = true
+url = "http://localhost:8081"
+topic = "cyberdeck"
+```
+
+Zasubskrybuj temat w aplikacji ntfy. Treść to te same napisy, co w czerwonym banerze (`TEMP 82C`,
+`DROP 94%`, `SDW 410M/h`, `MESH`, nazwa padniętego kontenera...). Żeby nie było szumu, alert musi
+trwać `confirm_ticks` ticków, „wróciło do normy" przychodzi po `clear_ticks` spokojnych tickach,
+a ten sam alert nie zadzwoni częściej niż raz na `cooldown_minutes`. Błędy sieci są połykane -
+niedziałający ntfy nigdy nie wpływa na ekran.
 
 ## Odkrywanie mesh
 

@@ -3,7 +3,8 @@
 ~/.config/dashboard/dashboard.py
 QTechCore Cyberdeck (RPi4) - dashboard pod ekran SPI 3.5" (60x20, zielona faza fosforowa)
 
-Trzy strony przelaczane automatycznie co PAGE_SECONDS: SYSTEM / DOCKER / NET.
+Strony przelaczane automatycznie co PAGE_SECONDS: SYSTEM / DOCKER / NET / DROP (PiterDrop) /
+TREND (historia) / STORE (zapisy na SD, RAM).
 Kluczowa metryka kazdej strony rysowana duzymi cyframi blokowymi (5 wierszy
 wysokosci) - to daje "duze litery" bez zmiany fontu konsoli, ktora przy tym
 ekranie kosztowalaby polowe dostepnych wierszy (patrz README).
@@ -33,7 +34,9 @@ import psutil
 import config as config_mod
 import health
 import mesh as meshlib
+import monitor
 import raspberry
+import stats
 
 try:
     import screen_fade
@@ -82,6 +85,17 @@ GLITCH_CHARS = "█▓▒░▄▀"  # CP437 - jednoklatkowy glitch naglowka prz
 # Progi per metryka (low, high). RPi throttluje przy ~80C, a microSD zapycha
 # sie szybciej niz RAM - jeden wspolny prog 40/75 mylil ostrzezenia.
 THRESHOLDS = {key: tuple(value) for key, value in CFG["thresholds"].items()}
+
+# Skrzynka PiterDrop, historia i powiadomienia (patrz stats.py, monitor.py).
+PD = CFG["piterdrop"]
+HISTORY = stats.History(interval=CFG["history"]["interval_seconds"], length=52)
+DROP = stats.Poller(lambda: stats.read_drop(PD["container"], PD["path"]), interval=10)
+NOTIFIER = None
+if CFG["notify"]["enabled"]:
+    _n = CFG["notify"]
+    NOTIFIER = monitor.AlertNotifier(
+        monitor.make_ntfy_sender(_n["url"], _n["topic"], host=platform.node(), token=_n["token"]),
+        confirm=_n["confirm_ticks"], clear=_n["clear_ticks"], cooldown=_n["cooldown_minutes"] * 60)
 
 WEEKDAYS = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")  # CP437-safe skroty
 
@@ -632,7 +646,180 @@ def page_net():
     return pad_rows(rows)
 
 
+# ── DROP / TREND / STORE ────────────────────────────────────────────────────
+def drop_pct(info):
+    """Zapelnienie wolumenu wymiany w % (0, gdy brak danych)."""
+    cap = PD["capacity_mb"] * 1024 * 1024
+    return min(info["b"] / cap * 100, 100.0) if info and cap else 0.0
+
+
+def drop_alerts():
+    if not PD["enabled"]:
+        return []
+    pct = drop_pct(DROP.get())
+    return [f"DROP {pct:.0f}%"] if pct >= PD["warn_pct"] else []
+
+
+def sd_mb_per_hour():
+    rate = HISTORY.per_hour("sd")
+    return None if rate is None else rate / (1024 * 1024)
+
+
+def store_alerts():
+    mb = sd_mb_per_hour()
+    warn = CFG["store"]["sd_warn_mb_per_hour"]
+    return [f"SDW {mb:.0f}M/h"] if mb is not None and warn and mb >= warn else []
+
+
+def disk_counters():
+    try:
+        return psutil.disk_io_counters(perdisk=True)
+    except Exception:
+        return None
+
+
+def record_history(now=None):
+    """Co tick: obserwacja do historii (srednia z przedzialu trafia do wykresu TREND)."""
+    HISTORY.observe(time.monotonic() if now is None else now,
+                    cpu=psutil.cpu_percent(interval=None), temp=get_cpu_temp(),
+                    mem=psutil.virtual_memory().percent, sd=stats.sd_written(disk_counters()))
+
+
+def notify_tick():
+    """Co tick: odswiez alerty stron DROP/STORE niezaleznie od tego, co jest na ekranie,
+    i przekaz wszystkie aktualne alerty do powiadomien ntfy (jesli wlaczone)."""
+    _page_problems[PAGE_INDEX["STORE"]] = store_alerts()
+    if PD["enabled"]:
+        _page_problems[PAGE_INDEX["DROP"]] = drop_alerts()
+    if NOTIFIER:
+        NOTIFIER.update([a for items in _page_problems.values() for a in items])
+
+
+def page_drop():
+    info = DROP.get()
+    _page_problems[PAGE_INDEX["DROP"]] = drop_alerts()
+    title = Text(" PITERDROP INBOX", style=DIM_GREEN)
+    if info is None:
+        return pad_rows([
+            title, *big_lines("-", DIM),
+            Text(f" no data: container '{PD['container']}' not running?", style="bold red"),
+            Rule(style=DIM), *no_signal_rows(),
+        ])
+    now, cap = time.time(), PD["capacity_mb"] * 1024 * 1024
+    pct = drop_pct(info)
+    color = threshold_color(pct, 70, PD["warn_pct"])
+    life = PD["lifetime_hours"] * 3600
+    oldest = expires = latest = "-"
+    if info.get("old"):
+        age = now - info["old"]
+        oldest, expires = stats.fmt_age(age), stats.fmt_age(max(life - age, 0))
+    if info.get("new"):
+        latest = stats.fmt_age(now - info["new"]) + " ago"
+    node_text, node_style = check_host(PD["node"])
+    online = node_text.startswith("online")
+    rows = [
+        title,
+        *big_lines(str(info["n"]), GREEN if info["n"] else DIM),
+        Text.assemble((" files ", DIM_GREEN), (f"{info['n']}", GREEN),
+                      ("   used ", DIM_GREEN), (stats.fmt_bytes(info["b"]), color),
+                      (f" / {stats.fmt_bytes(cap)}", DIM_GREEN),
+                      ("   uploading ", DIM_GREEN), (f"{info.get('parts', 0)}", GREEN)),
+        Text.assemble((" ", DIM), (bar(pct, 44), color), (f" {pct:>3.0f}%", color)),
+        Rule(style=DIM),
+        Text.assemble((" oldest ", DIM_GREEN), (oldest, GREEN),
+                      ("   expires in ", DIM_GREEN), (expires, GREEN)),
+        Text.assemble((" latest ", DIM_GREEN), (latest, GREEN), ("  ", DIM),
+                      ((info.get("name") or "")[:28], DIM_GREEN)),
+        Text.assemble((" node ", DIM_GREEN), (PD["node"], GREEN), ("  ", DIM),
+                      ("█ " if online else "░ ", node_style), (node_text, node_style)),
+    ]
+    return pad_rows(rows)
+
+
+def _interval_text(seconds):
+    return f"{seconds}s" if seconds < 60 else f"{seconds // 60}m"
+
+
+def _chart_range(values, min_span):
+    """(lo, hi) wykresu: zakres danych, rozszerzony symetrycznie do co najmniej min_span."""
+    lo, hi = min(values), max(values)
+    if hi - lo < min_span:
+        mid = (lo + hi) / 2
+        lo, hi = mid - min_span / 2, mid + min_span / 2
+    return lo, hi
+
+
+def page_trend():
+    span = HISTORY.span()
+    rows = [Text.assemble((" TREND  ", DIM_GREEN),
+                          (f"last {stats.fmt_age(span)}" if span else "collecting...", GREEN),
+                          (f"   1 col = {_interval_text(HISTORY.interval)}", DIM)),
+            Rule(style=DIM)]
+    # Skala wykresu dopasowana do danych, ale nie ciasniejsza niz `min_span` - inaczej szum
+    # (np. 0,3 C) wygladalby jak dramatyczne skoki.
+    for label, key, min_span, unit, thr in (("TEMP", "temp", 10, "C", "temp"),
+                                            ("CPU ", "cpu", 30, "%", "cpu"),
+                                            ("MEM ", "mem", 10, "%", "mem")):
+        values = HISTORY.series(key)
+        if not values:
+            rows += [Text.assemble((f" {label} ", DIM_GREEN), ("n/a", DIM)), Text("")]
+            continue
+        now_color = threshold_color(values[-1], *THRESHOLDS[thr])
+        rows += [
+            Text.assemble((f" {label} ", DIM_GREEN), (f"{min(values):.0f}-{max(values):.0f}{unit}", GREEN),
+                          ("   now ", DIM_GREEN), (f"{values[-1]:.0f}{unit}", now_color)),
+            Text(" " + stats.lin_bar(values, *_chart_range(values, min_span), HIST_LEN), style=GREEN),
+        ]
+    return pad_rows(rows)
+
+
+def page_store():
+    alerts = store_alerts()
+    _page_problems[PAGE_INDEX["STORE"]] = alerts
+    sd = stats.sd_written(disk_counters())
+    per_hour = sd_mb_per_hour()
+    warn = CFG["store"]["sd_warn_mb_per_hour"] or 1
+    sd_color = threshold_color((per_hour or 0) / warn * 100, 50, 100)
+    deltas = HISTORY.deltas("sd")[-HIST_LEN:]
+    mem, disk, info = psutil.virtual_memory(), psutil.disk_usage("/"), DROP.get() if PD["enabled"] else None
+
+    if per_hour is None:
+        verdict = Text(" SD wear: collecting data...", style=DIM_GREEN)
+    else:
+        level = "LOW" if per_hour < warn * 0.25 else "OK" if per_hour < warn else "HIGH"
+        verdict = Text.assemble((" SD wear: ", DIM_GREEN), (level, sd_color))
+    rows = [
+        Text(" SD CARD WRITES", style=DIM_GREEN),
+        Text.assemble(("  since boot ", DIM_GREEN), (stats.fmt_bytes(sd) if sd is not None else "n/a", GREEN)),
+        Text.assemble(("  last hour  ", DIM_GREEN),
+                      (f"{per_hour:.1f} MB/h" if per_hour is not None else "n/a", sd_color),
+                      (f"   (alarm {warn} MB/h)", DIM)),
+        Text.assemble(("  rate ", DIM_GREEN), (hist_bar(deltas).rjust(HIST_LEN - 6) if deltas else "", GREEN)),
+        verdict,
+        Rule(style=DIM),
+        Text.assemble((" ROOT ", DIM_GREEN), (bar(disk.percent, 20), threshold_color(disk.percent, *THRESHOLDS["disk"])),
+                      (f" {disk.percent:>3.0f}%", DIM_GREEN), (f" {disk.used/1e9:.0f}/{disk.total/1e9:.0f}G", DIM_GREEN)),
+        Text.assemble((" RAM  ", DIM_GREEN), (bar(mem.percent, 20), threshold_color(mem.percent, *THRESHOLDS["mem"])),
+                      (f" {mem.percent:>3.0f}%", DIM_GREEN), (f" free {mem.available/1e9:.1f}G", DIM_GREEN)),
+    ]
+    if PD["enabled"]:
+        if info is None:
+            rows.append(Text.assemble((" DROP ", DIM_GREEN), ("n/a", DIM)))
+        else:
+            pct = drop_pct(info)
+            rows.append(Text.assemble(
+                (" DROP ", DIM_GREEN), (bar(pct, 20), threshold_color(pct, 70, PD["warn_pct"])),
+                (f" {pct:>3.0f}%", DIM_GREEN),
+                (f" {stats.fmt_bytes(info['b'])}/{PD['capacity_mb']}M", DIM_GREEN)))
+    return pad_rows(rows)
+
+
 PAGES = [("SYSTEM", page_system), ("DOCKER", page_docker), ("NET", page_net)]
+if PD["enabled"]:
+    PAGES.append(("DROP", page_drop))
+PAGES += [("TREND", page_trend), ("STORE", page_store)]
+PAGE_INDEX = {name: i for i, (name, _) in enumerate(PAGES)}
+TAB_LABELS = {"DROP": "DRP", "TREND": "TRD", "STORE": "STO"}
 
 
 def alert_row(alerts):
@@ -654,7 +841,7 @@ def page_tabs(page_idx, manual=False, problems=None):
         problem = bool(problems.get(i))
         style = "bold red" if problem else GREEN if active else DIM
         marker = "!" if problem else "♦" if active and manual else "█" if active else "░"
-        tabs.append(f"{name[:3]} ", style=style)
+        tabs.append(f"{TAB_LABELS.get(name, name[:3])} ", style=style)
         tabs.append(marker, style=style)
         if i < len(PAGES) - 1:
             tabs.append("  ", style=DIM)
@@ -902,6 +1089,8 @@ def main():
                     switch(live, page_idx, manual=False)
 
                 sample_net()
+                record_history()
+                notify_tick()
                 live.update(build_frame(page_idx, manual=manual_now()))
     finally:
         if fader:

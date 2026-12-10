@@ -30,7 +30,7 @@ if [ -z "$HOST" ]; then
 fi
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-FILES=(dashboard.py screen_fade.py config.py mesh.py health.py raspberry.py run-dashboard.sh)
+FILES=(dashboard.py screen_fade.py config.py mesh.py health.py raspberry.py stats.py monitor.py run-dashboard.sh)
 REMOTE_DIR=".config/dashboard"
 
 for f in "${FILES[@]}"; do
@@ -59,7 +59,7 @@ echo "==> Sprawdzam skladnie na Pi i restartuje"
 ssh "$HOST" bash -s <<'REMOTE'
 set -u
 cd ~/.config/dashboard
-if ! python3 -m py_compile dashboard.py screen_fade.py config.py mesh.py health.py raspberry.py; then
+if ! python3 -m py_compile dashboard.py screen_fade.py config.py mesh.py health.py raspberry.py stats.py monitor.py; then
     echo "BLAD SKLADNI - dashboard NIE zostal zrestartowany (dziala stara wersja w pamieci)." >&2
     exit 1
 fi

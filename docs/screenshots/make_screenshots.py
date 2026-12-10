@@ -32,14 +32,27 @@ mesh.get_nodes = lambda cfg, **k: ([N("server","100.99.31.61",True,True,"",None)
 d.check_host = lambda host, cache_seconds=8: {"100.99.31.61":("online 9ms","green"),
     "100.64.0.21":("online 38ms","green")}.get(host, ("offline","bold red"))
 import math
+class _Drop:                                   # skrzynka PiterDrop z danymi demo
+    def get(self):
+        now = time.time()
+        return {"n": 8, "b": 212 * 1024 * 1024, "parts": 1, "old": now - 3.2 * 3600,
+                "new": now - 4 * 60, "name": "IMG_2041.jpg"}
+d.DROP = _Drop()
+d.check_host = lambda host, cache_seconds=8: ("online 8ms", "green")
+for k in range(52):                            # ~2,6 h historii: temp, cpu, mem, zapisy na SD
+    d.HISTORY.samples.append({"t": 1000 + 180 * k,
+        "temp": 46 + 9 * math.sin(k / 8) + (7 if 30 < k < 38 else 0),
+        "cpu": 14 + 12 * abs(math.sin(k / 5)) + (45 if 30 < k < 36 else 0),
+        "mem": 44 + 0.12 * k, "sd": k * 1_200_000 + (k % 7) * 400_000})
+d.psutil.disk_usage = lambda path: NS(percent=41.0, used=5.9e9, total=14.5e9)
+d.psutil.virtual_memory = lambda: NS(percent=46.0, used=0.92e9, available=1.0e9)
+d.disk_counters = lambda: {"mmcblk0": NS(write_bytes=3_400_000_000)}
 d._net_down_hist.clear(); d._net_up_hist.clear()
 for i in range(d.HIST_LEN):
     d._net_down_hist.append(900e3*(0.5+0.5*math.sin(i/5))*(1 if i%11 else 2.2))
     d._net_up_hist.append(120e3*(0.5+0.5*math.sin(i/3+1)))
 d._net_rates.update(down=1.24e6, up=186e3)
 out = sys.argv[1]
-for i in range(3):
-    open(f"{out}-{preview.page_names()[i]}.svg","w",encoding="utf-8").write(preview.export_svg(i))
 
 # --- PNG (PIL, DejaVu Sans Mono) ---
 from PIL import Image, ImageDraw, ImageFont
@@ -63,5 +76,5 @@ def png(i, path):
             dr.text((PAD + x*cw, PAD + y*ch), c, font=bold if st and st.bold else reg, fill=col)
             x += 1
     img.save(path)
-for i in range(3):
+for i in range(len(d.PAGES)):
     png(i, f"{out}-{preview.page_names()[i]}.png")

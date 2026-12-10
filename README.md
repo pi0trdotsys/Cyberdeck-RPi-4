@@ -63,11 +63,15 @@ prompt, no graphical stack.
 
 ## Screenshots
 
-The three dashboard pages at the SPI screen's 60x20 budget (rendered from the live code on demo data; `docs/screenshots/make_screenshots.py`).
+The six dashboard pages at the SPI screen's 60x20 budget (rendered from the live code on demo data; `docs/screenshots/make_screenshots.py`).
 
 | SYSTEM | DOCKER | NET |
 |---|---|---|
 | ![SYSTEM](docs/screenshots/dashboard-system.png) | ![DOCKER](docs/screenshots/dashboard-docker.png) | ![NET](docs/screenshots/dashboard-net.png) |
+
+| DROP | TREND | STORE |
+|---|---|---|
+| ![DROP](docs/screenshots/dashboard-drop.png) | ![TREND](docs/screenshots/dashboard-trend.png) | ![STORE](docs/screenshots/dashboard-store.png) |
 
 ## Features
 
@@ -78,6 +82,10 @@ The three dashboard pages at the SPI screen's 60x20 budget (rendered from the li
 - Live reachability check for other machines on the Tailscale mesh
 - Mesh nodes discovered automatically from Tailscale (ping, direct / relay, last seen)
 - Hardware alerts: undervoltage, throttling, read-only filesystem
+- **DROP** page: PiterDrop inbox (files, used / limit, oldest file and when it expires, node `pa` ping)
+- **TREND** page: temperature / CPU / memory over the last ~2.6 h (RAM only, no SD writes)
+- **STORE** page: SD-card write volume (since boot and MB/h), root disk, RAM, drop tmpfs; alarm `SDW` on heavy writes, `DROP` when the inbox is nearly full
+- Alerts pushed to your phone via [ntfy](https://ntfy.sh) (opt-in, debounced, see [Notifications](#notifications-ntfy))
 - Idle / night auto-off, crash recovery, one-command install and remote deploy, PC preview
 - Top processes table
 - Shortcuts / quick-commands / recent-commands reference panels
@@ -135,6 +143,28 @@ than crashing the dashboard.
 | `[thresholds]` | `[yellow, red]` limits for CPU, memory, swap, disk and temperature |
 | `[mesh]` | node discovery, which nodes to show, static fallback list |
 | `[power]` | idle auto-off and night mode (see below) |
+| `[piterdrop]` | DROP page: container, drop path, capacity / lifetime, node, warning level (`enabled = false` hides the page) |
+| `[history]` | TREND chart resolution (`interval_seconds` per column) |
+| `[store]` | SD write alarm threshold (`sd_warn_mb_per_hour`) |
+| `[notify]` | ntfy push alerts (off by default) |
+
+## Notifications (ntfy)
+
+The screen is only useful when you're standing next to it, so the dashboard can push alerts to your
+phone through [ntfy](https://ntfy.sh) (the travel compose file runs a server on port 8081):
+
+```toml
+[notify]
+enabled = true
+url = "http://localhost:8081"
+topic = "cyberdeck"
+```
+
+Subscribe to the topic in the ntfy app. The messages are the same strings as the red banner
+(`TEMP 82C`, `DROP 94%`, `SDW 410M/h`, `MESH`, a dead container name...). To avoid noise an alert must
+persist for `confirm_ticks` ticks, it is announced as resolved after `clear_ticks` quiet ticks,
+and the same alert is never sent more than once per `cooldown_minutes`. Network errors are
+swallowed - a down ntfy server never affects the screen.
 
 ## Mesh discovery
 
