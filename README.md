@@ -2,259 +2,217 @@
 
 # Cyberdeck RPi 4
 
-**Minimalist TTY dashboard turning a Raspberry Pi 4 into a cyberdeck · Minimalistyczny dashboard TTY zmieniający Raspberry Pi 4 w cyberdeck**
-
-A headless Raspberry Pi 4, stripped down to a pure-terminal dashboard.
-
-No X11. No Wayland. No desktop environment. Just `tty1`, `tmux`, and Python.
+**Turns a Raspberry Pi 4 with a 3.5″ touchscreen into an always-on terminal that shows the health of your Pi and your network.**
 
 🇬🇧 English · [🇵🇱 Polski](README.pl.md)
 
-[![Raspberry Pi OS](https://img.shields.io/badge/Raspberry_Pi_OS-Lite_64--bit-A22846?style=flat-square&logo=raspberrypi&logoColor=white)](https://www.raspberrypi.com/software/)
-[![Python](https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![tmux](https://img.shields.io/badge/tmux-persistent_session-1BB91F?style=flat-square&logo=tmux&logoColor=white)](https://github.com/tmux/tmux)
-[![Tailscale](https://img.shields.io/badge/Tailscale-mesh_networking-4B5BFF?style=flat-square&logo=tailscale&logoColor=white)](https://tailscale.com/)
-[![License](https://img.shields.io/github/license/pi0trdotsys/Cyberdeck-RPi-4?style=flat-square)](LICENSE)
+[![CI](https://github.com/pi0trdotsys/Cyberdeck-RPi-4/actions/workflows/ci.yml/badge.svg)](https://github.com/pi0trdotsys/Cyberdeck-RPi-4/actions/workflows/ci.yml)
+![Raspberry Pi OS Lite](https://img.shields.io/badge/Raspberry_Pi_OS-Lite_64--bit-A22846?logo=raspberrypi&logoColor=white)
+![Python 3](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)
+[![License](https://img.shields.io/github/license/pi0trdotsys/Cyberdeck-RPi-4)](LICENSE)
+
+[Install](#getting-started) · [Screen and touch setup](docs/screen.md) · [Report a problem](https://github.com/pi0trdotsys/Cyberdeck-RPi-4/issues)
 
 </div>
 
----
+Plug in the Pi and it starts straight into a full-screen dashboard on its small display. There is no login prompt and no graphical desktop, just `tty1`, `tmux` and Python. A pixel raspberry shows at a glance how the machine feels.
 
-## ⚠️ Work in progress
+It is a sibling of [Cyberdeck-Yoga-11e](https://github.com/pi0trdotsys/Cyberdeck-Yoga-11e), redesigned for a screen of only 60×20 characters.
 
-This repo is a fork-in-progress of [`Cyberdeck-Yoga-11e`](https://github.com/pi0trdotsys/Cyberdeck-Yoga-11e),
-adapted for a Raspberry Pi 4 driving a **3.5" 480×320 SPI touchscreen** instead of a laptop panel.
-
-What's done:
-- Base OS flashed via Raspberry Pi Imager (SSH + WiFi + hostname preconfigured), running
-  Raspberry Pi OS / Debian 13 (trixie)
-- SPI touchscreen (MPI3501 / `tft35a` overlay) confirmed working: `dtparam=spi=on` +
-  `dtoverlay=tft35a:rotate=90` appended to `/boot/firmware/config.txt` (existing config preserved,
-  not overwritten - see note below if you're using `goodtft/LCD-show` yourself), console mapped
-  onto the panel's framebuffer via `fbcon=map:10`, font forced to VGA 8x16 via
-  `fbcon=font:VGA8x16` in `cmdline.txt` for a readable **60×20** character grid
-- `dashboard.py` rewritten for the 60×20 grid as **three auto-rotating pages** (6s each):
-  **SYSTEM** (big CPU% readout + pixel-art raspberry, cores, temp, mem/swap/disk),
-  **DOCKER** (running-container count + container list), **NET** (downlink rate, throughput
-  history, Tailscale mesh reachability, LAN/TS addresses). Headline metric on each page is drawn
-  with 5-row block digits - bigger glyphs without shrinking the usable grid
-- tmux status bar turned **off** in `tmux.conf`: it reserved a row, leaving only 60×19, which
-  silently cut the dashboard's last line
-
-What's **not** done yet:
-- The rewritten `dashboard.py` hasn't been visually verified end-to-end on the actual device yet
-  (screen/font/overlay were verified independently of the final dashboard render)
-- Real-device photos (the screenshots below are rendered from the live code with demo data)
-
-> **If you're adapting a different generic 3.5" SPI panel via `goodtft/LCD-show`:** don't run the
-> install script as-is on Bookworm/Trixie. It replaces the entire `config.txt` with its own
-> bundled legacy template rather than appending to yours - on this hardware that would have
-> dropped `arm_64bit=1`, `dtoverlay=vc4-kms-v3d`, and other settings already in place. Pull just
-> the overlay blob (`usr/<name>-overlay.dtb`) and append the two or three relevant lines by hand
-> instead.
-
-Track progress before relying on anything below as a finished setup.
-
-## What this is (target state)
-
-`Cyberdeck-RPi-4` turns a Raspberry Pi 4 into a dedicated, always-on terminal console - a live
-system dashboard that boots directly into a full-screen `tty1` on a small SPI display, no login
-prompt, no graphical stack.
+> [!NOTE]
+> Work in progress. The screen and the dashboard were checked separately, but the finished dashboard has not been verified on the real device yet. See [Project status](#project-status).
 
 ## Screenshots
 
-The three dashboard pages at the SPI screen's 60x20 budget (rendered from the live code on demo data; `docs/screenshots/make_screenshots.py`).
-
 | SYSTEM | DOCKER | NET |
-|---|---|---|
-| ![SYSTEM](docs/screenshots/dashboard-system.png) | ![DOCKER](docs/screenshots/dashboard-docker.png) | ![NET](docs/screenshots/dashboard-net.png) |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/dashboard-system.png" alt="SYSTEM page: CPU load in large digits, a pixel raspberry, and memory, swap and disk bars" width="280"> | <img src="docs/screenshots/dashboard-docker.png" alt="DOCKER page: number of running containers and their list" width="280"> | <img src="docs/screenshots/dashboard-net.png" alt="NET page: download speed in large digits, traffic history and Tailscale machines" width="280"> |
+| Load, temperature, memory, disk | Containers and top processes | Traffic and other machines |
+
+Rendered by the real code with sample data ([`make_screenshots.py`](docs/screenshots/make_screenshots.py)).
 
 ## Features
 
-- Live system info panel (OS, kernel, uptime, packages, CPU, memory, disk)
-- Debian-style ASCII logo, colored to match hardware/software state
-- Per-core CPU load, memory/swap/disk bars - all threshold-colored (green → yellow → red)
-- Network throughput (up/down)
-- Live reachability check for other machines on the Tailscale mesh
-- Mesh nodes discovered automatically from Tailscale (ping, direct / relay, last seen)
-- Hardware alerts: undervoltage, throttling, read-only filesystem
-- Idle / night auto-off, crash recovery, one-command install and remote deploy, PC preview
-- Top processes table
-- Shortcuts / quick-commands / recent-commands reference panels
-- Autologin scoped to `tty1` - other virtual terminals (`Alt`+`F2`..`F6`) stay untouched for normal work
-
-## Tech stack
-
-- **Raspberry Pi OS Lite (64-bit)** - pure console, no display server at all
-- **Python 3 + [`rich`](https://github.com/Textualize/rich)** - the dashboard itself
-- **tmux** - persistent session, survives SSH disconnects
-- **systemd** - autologin scoped to `tty1` only (`tty2`–`tty6` stay clean logins)
-- **Tailscale** - mesh access to the rest of the fleet, status shown live on the dashboard
-
-## Hardware (target)
-
-| | |
-|---|---|
-| Model | Raspberry Pi 4 Model B |
-| Display | 3.5" 480×320 SPI touchscreen |
-| Storage | microSD |
-| Network | WiFi + Tailscale mesh |
-
-> **Note:** a Pi has no battery, so the battery panel/field from the original Yoga dashboard is
-> effectively dead weight here - `psutil.sensors_battery()` just returns `n/a`. It hasn't been
-> ripped out yet since the layout is getting redesigned anyway.
+- **Three pages that change by themselves** every 6 seconds. A page with a problem stays twice as long and gets a red tab.
+- **Readable from across the desk.** The main number on each page is five lines tall.
+- **A raspberry with moods.** It breathes with the CPU load, sweats when hot and falls asleep at night.
+- **Hardware alerts** for a weak power supply, throttling and an SD card that turned read-only.
+- **Your other machines at a glance.** Tailscale nodes are found automatically, with ping, connection type and when they were last seen.
+- **Touch control.** Tap the sides or swipe to change the page, tap the middle to turn the screen off.
+- **Screen off when idle and at night,** with an old TV animation.
+- **Recovers by itself.** After a crash the dashboard restarts, and the error goes to a log instead of the screen.
+- **One command to install and one to deploy** from your computer. A syntax error never replaces a working screen.
+- **Preview without a Pi,** in the same 60×20 size.
 
 ## Getting started
 
+### What you need
+
+- Raspberry Pi 4 with Raspberry Pi OS Lite (64-bit) and a working 3.5″ 480×320 screen. [Screen and touch setup](docs/screen.md) describes how mine was set up; `install.sh` does not do it.
+- Python 3.11 or newer if you want to use the settings file. Older versions run with the defaults.
+- Optional: Tailscale for the NET page and Docker for the DOCKER page. Install them yourself.
+
+### Install
+
 ```bash
-./install.sh                 # tmux mode: autologin on tty1 + tmux (default)
-./install.sh --mode kiosk    # dashboard as a systemd service, no tmux
-./install.sh --no-apt        # skip package installation
+git clone https://github.com/pi0trdotsys/Cyberdeck-RPi-4.git
+cd Cyberdeck-RPi-4
+./install.sh                 # tmux mode: automatic login on tty1 and tmux (default)
+./install.sh --mode kiosk    # or: dashboard as a systemd service, without tmux
+./install.sh --no-apt        # skip installing packages
 ```
 
-`install.sh` is idempotent - run it again after every `git pull`. It installs the packages, copies
-the files, adds the profile / `tmux.conf` entries only once, adds you to the `input` and `video`
-groups (log in again afterwards) and never overwrites your `~/.config/dashboard/config.toml`.
-Run it as your normal user, not root; it calls `sudo` where needed.
+Run it as your normal user, not as root; it calls `sudo` where needed. It adds you to the `input` and `video` groups, so log in again afterwards.
 
-Kiosk mode (`cyberdeck@.service`) runs `dashboard.py` directly on `tty1` under systemd with
-`Restart=always` - no tmux session and no autologin. Tmux mode keeps a persistent session, so you
-can open a second window (`Ctrl-b c`) for real work. The two modes exclude each other;
-`install.sh` switches cleanly between them.
+| Mode | Best for |
+|---|---|
+| tmux | You also want to work on the Pi: open a second window with `Ctrl-b c`. The session survives a dropped SSH connection |
+| kiosk | The Pi only shows the dashboard. systemd restarts it, and there is no automatic login |
+
+The modes exclude each other, and `install.sh` switches between them. Other consoles (`Alt`+`F2` to `F6`) stay normal in both.
+
+### Update
+
+`install.sh` is safe to run again. It never overwrites your `config.toml`.
+
+```bash
+git pull && ./install.sh
+```
+
+Or send the files from your computer, for example over Tailscale:
+
+```bash
+./deploy.sh --dry-run user@pi-host   # show what would be sent
+./deploy.sh user@pi-host             # or set CYBERDECK_HOST=user@pi-host
+```
+
+It copies the files, checks their syntax on the Pi and only then restarts the dashboard.
+
+### Preview without a Pi
+
+```bash
+pip install rich psutil
+python preview.py               # all pages in the terminal
+python preview.py --page net    # one page
+python preview.py --svg shot    # save as SVG files
+```
+
+The preview uses real data from the computer you run it on.
 
 ## Configuration
 
-Everything is optional; copy [`config.example.toml`](config.example.toml) to
-`~/.config/dashboard/config.toml` (the installer does it on first run) and change only what you
-need. A broken or missing file falls back to defaults, and a wrongly typed key is ignored rather
-than crashing the dashboard.
+Everything is optional. The installer copies [`config.example.toml`](config.example.toml) to `~/.config/dashboard/config.toml`; change only what you need. A missing or broken file means default values, and a value of the wrong type is ignored.
 
 | Section | What it controls |
 |---|---|
-| `[display]` | page / refresh intervals, auto-rotate pause after a manual page change |
+| `[display]` | how often pages change and data refreshes, and the pause after you change a page by hand |
 | `[thresholds]` | `[yellow, red]` limits for CPU, memory, swap, disk and temperature |
-| `[mesh]` | node discovery, which nodes to show, static fallback list |
-| `[power]` | idle auto-off and night mode (see below) |
+| `[mesh]` | finding Tailscale nodes, which ones to show and a fallback list |
+| `[raspberry]` | animation, frames per second, sleeping hours and the reaction to touch |
+| `[power]` | turning the screen off when idle and at night |
 
-## Mesh discovery
+## Usage
 
-The NET page reads the nodes from `tailscale status --json` instead of a hand-written list: it
-skips the Pi itself, shows online nodes first, hides nodes that have been gone for more than
-`hide_offline_days` (a long-dead old `rpi` doesn't take a row), and for each online node shows the
-ping plus the connection type - `direct`, or `relay <region>` when traffic goes through DERP.
-Offline nodes aren't pinged (Tailscale already knows) and show how long ago they were last seen.
+### Touch
 
-- `names = ["server", "yoga11e"]` pins the list to those nodes, in that order.
-- If `tailscale` doesn't answer, the page falls back to the `[[mesh.static]]` entries and marks the
-  title `static`; hosts are then pinged by their `100.x.y.z` address, so MagicDNS isn't needed.
-- The default static entries are `server` `100.99.31.61` (ThinkCentre M715q),
-  `orangepipc2` `100.105.75.9` and `yoga11e` `100.115.56.43`.
+| Gesture | What it does |
+|---|---|
+| tap the left or right third, or swipe | previous or next page; automatic changes pause for a minute |
+| tap the middle | screen off |
+| touch a dark screen | only wakes it |
+| long press | locks or unlocks the current page |
+| tap the raspberry | it jumps and winks, the page stays |
 
-## Hardware alerts
+[Screen and touch setup](docs/screen.md) covers calibration, swapped axes, and turning the screen off when idle and at night.
 
-The SYSTEM page raises an alert banner (and marks the tab red) for conditions that look like a
-software fault but aren't:
-
-- `UNDERVOLT`, `THROTTLED`, `FREQCAP`, `TEMPLIMIT` - live flags from the Pi firmware
-  (`get_throttled`, read from sysfs, `vcgencmd` as a fallback). Typical cause: a weak power supply.
-- `RO-FS` - the root filesystem has been remounted read-only, the usual result of SD card errors.
-- Events that happened since boot but aren't active any more show as a yellow
-  `since boot: UV THR` note instead of an alarm.
-
-Together with the existing temperature, disk and Docker alerts, anything wrong gets a red tab.
-
-## The raspberry
-
-The raspberry on the SYSTEM page is a status indicator, not just decoration. It redraws about four
-times a second (only the sprite - the data is still sampled every tick) and reacts to:
+### The raspberry
 
 | Situation | What it does |
 |---|---|
-| CPU load | leaves "breathe" - slowly when idle, faster from 40%, yellow from 80% |
-| Temperature from the warn threshold | sweat drops run down its side; from the hot threshold two drops, it shakes and the fruit blinks red/yellow |
-| Undervoltage | the seeds flicker like a bad bulb, with a full blackout every sixth frame |
-| Read-only filesystem | a crack runs down the fruit |
-| All mesh nodes offline | it fades and a blinking `?` appears |
-| Container `SICK` / `EXIT` | the right side is bitten off |
-| Network traffic | seeds fall off the right side, more of them the busier the link |
-| Night (`sleep_from`..`sleep_to`) | it falls asleep: leaves droop, eyes close, `z z Z` float up - unless something above is wrong |
-| Touch | tapping the raspberry makes it jump and wink |
+| CPU load | the leaves “breathe”, faster from 40% and yellow from 80% |
+| warm | sweat runs down its side; when hot there are two drops, it shakes and blinks red and yellow |
+| weak power supply | the seeds flicker like a bad bulb |
+| read-only file system | a crack runs down the fruit |
+| all other machines offline | it fades and a blinking `?` appears |
+| sick or stopped container | the right side is bitten off |
+| network traffic | seeds fall off, more of them on a busy link |
+| night | the leaves droop, the eyes close and `z z Z` floats up, unless something is wrong |
 
-Tapping the raspberry does **not** flip the page (it sits in the right-hand third of the screen);
-tap anywhere else in that third, or swipe, to change page. `[raspberry]` in `config.toml` switches
-the animations off (`animate = false` keeps only the leaf colours), changes `fps`, the sleep window
-and the poke. Everything uses CP437-safe glyphs; the sweat is the only cyan on screen.
+Set `animate = false` to keep only the leaf colours.
 
-## Touch: pages and screen off
+### Alerts
 
-Touching the screen turns it off (a CRT power-off animation; the backlight is dimmed when the
-hardware exposes `/sys/class/backlight`), the next touch wakes it - the first touch of a blank
-screen only wakes it. `screen_fade.py` finds the touch panel by a name containing `touch`;
-override it with `SCREEN_FADE_TOUCH` (and the framebuffer with `SCREEN_FADE_FB`). Tapping the
-left/right third of the screen flips pages, the centre blanks/wakes; swiping left/right also
-flips pages and a long press locks/unlocks the page. After a manual pick auto-rotation pauses
-for a minute. If the touch axes are swapped use `SCREEN_FADE_TAP_AXIS=y`, and for an inverted
-axis `SCREEN_FADE_TAP_INVERT=1`. Calibration: `python3 screen_fade.py --tap-test` prints the
-zone and coordinates of each touch.
+The SYSTEM page shows a red banner for problems that look like software faults but are not:
 
-On panels without a controllable backlight (typical SPI screens) the wake-up is smooth anyway: the
-console's 16-colour palette is set to black, the dashboard draws its first frame, and the colours
-then ramp back up (~0.6 s). It is written straight to `/dev/tty1`, so tmux doesn't interfere; the
-console can be overridden with `SCREEN_FADE_TTY`. The palette is always restored on exit.
+- `UNDERVOLT`, `THROTTLED`, `FREQCAP`, `TEMPLIMIT`: live flags from the Pi firmware, usually a weak power supply
+- `RO-FS`: the root file system became read-only, usually because of SD card errors
 
-Auto-off: with `[power] idle_off_seconds = 300` the screen turns off (same animation as a tap) after five minutes without a
-touch. `night_start = "23:00"`, `night_end = "07:00"` define a night window where it turns off after
-only `night_idle_seconds` (windows may cross midnight). Any touch wakes it, and the timer starts
-again from that touch.
+Events from earlier since the start appear as a yellow note, for example `since boot: UV THR`. High CPU load, memory, swap, disk use and temperature raise alerts too, and so do unhealthy containers.
 
-## Reliability
+In tmux mode the dashboard restarts 2 seconds after a crash (30 seconds if it keeps failing) and writes errors to `~/.local/state/cyberdeck/crash.log`. In kiosk mode use `journalctl -u cyberdeck@<user>`. `Ctrl-C` leaves the dashboard and opens a shell.
 
-- **Crash recovery.** In tmux mode the dashboard runs under `run-dashboard.sh`: after a crash it
-  restarts after 2 s (30 s if it keeps dying within seconds), and tracebacks go to
-  `~/.local/state/cyberdeck/crash.log` (trimmed automatically) instead of the screen, where they
-  would wreck the display. Quitting cleanly (Ctrl-C) drops you to a shell. In kiosk mode systemd does
-  the same; use `journalctl -u cyberdeck@<user>`.
-- **Remote deploy** from your PC, e.g. over Tailscale:
+### Other machines
 
-  ```bash
-  ./deploy.sh user@pi-host         # or: CYBERDECK_HOST=user@pi-host ./deploy.sh
-  ./deploy.sh --dry-run user@pi-host
-  ```
+The NET page reads `tailscale status --json`. It skips the Pi itself, shows online machines first and hides those gone for more than `hide_offline_days`. Online ones show the ping and `direct` or `relay <region>`; offline ones show how long ago they were seen.
 
-  It copies the files, runs `py_compile` **on the Pi** and only then restarts the dashboard, so a
-  syntax error never replaces a working screen with a crash loop. `config.toml` is not sent - it
-  belongs to the device.
-- **Preview without a Pi.** `python preview.py` renders the pages at the same 60x20 budget as the
-  SPI screen (`--page net`, `--svg shot` for SVG files), using real data from the machine you run
-  it on. Handy for checking layout changes before deploying.
+- `names = ["server", "laptop"]` limits the list to these machines, in this order.
+- If Tailscale does not answer, the page uses the `[[mesh.static]]` entries and marks the title `static`. The example file lists my machines, so replace them with yours.
 
-SPI screen setup (display driver, touch calibration) is tracked as open work - not covered by
-`install.sh` yet.
+### Containers for travel
 
-## PiterDrop - file drop
+[`contrib/docker-compose.travel.yml`](contrib/docker-compose.travel.yml) runs AdGuard Home, Uptime Kuma and ntfy on the Pi. They listen only on its Tailscale address, so nothing is exposed to a hotel network. File sharing between your devices lives in a separate project, [PiterDrop](https://github.com/pi0trdotsys/PiterDrop).
 
-The AirDrop-style file drop for the tailnet (copyparty, PWA, resumable uploads) now lives in its own
-repository: **PiterDrop** (`pi0trdotsys/PiterDrop`).
+## Hardware
+
+| Part | Model |
+|---|---|
+| Computer | Raspberry Pi 4 Model B |
+| Screen | 3.5″ 480×320 SPI touchscreen (MPI3501) |
+| Storage | microSD card |
+| Network | Wi-Fi and Tailscale |
 
 ## Architecture
 
 ```
-      raspberrypi4 (tty1, SPI screen)
+   Raspberry Pi (tty1, SPI screen)
              |
-        tmux session
+   tmux session or systemd service
              |
-        dashboard.py
+        dashboard.py ── config.py, health.py, mesh.py, raspberry.py, screen_fade.py
              |
-      Tailscale mesh
-     /       |        \
- server   orangepipc2  yoga11e
-(ThinkCentre)
+     Tailscale network
+     /       |       \
+ server   another Pi   laptop
 ```
+
+## Privacy
+
+The dashboard reads data from the Pi and pings your own Tailscale machines. It sends nothing anywhere else.
+
+## Tech stack
+
+- Raspberry Pi OS Lite, without any graphical server
+- Python 3 with [`rich`](https://github.com/Textualize/rich) and `psutil`
+- tmux and systemd
+- Tailscale and Docker as optional data sources
+
+## Development
+
+```bash
+pip install rich psutil pytest
+python -m pytest -q
+```
+
+[CI](.github/workflows/ci.yml) compiles all Python files, runs the tests and checks the syntax of the shell scripts. CodeQL scans the code, and every workflow change is linted.
 
 ## Project status
 
-Stable / low activity (the build is still marked work in progress, see above).
+Work in progress with low activity.
+
+- Done: the screen works on Raspberry Pi OS based on Debian 13, and the dashboard is rewritten for 60×20 characters.
+- To do: check the finished dashboard on the real device and take photos of it.
+- The setup of the screen driver is not part of `install.sh`.
 
 ## License
 
-MIT - see [LICENSE](LICENSE).
+[MIT](LICENSE)
